@@ -1,0 +1,3 @@
+*.bat text eol=crlf
+*.sh text eol=lf
+kodak_ble.py -text
