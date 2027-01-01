@@ -56,9 +56,17 @@ Aus dem Referenzskript bekannt:
 | 10, 11 | gedruckt, gesamt |
 | 14 | Kartuschentyp |
 
-Der erste getestete Drucker liefert 17 statt der dort genannten 16 Byte. Ob die Bedeutungen oben dafür unverändert gelten, zeigt erst ein Druck. Im Leerlauf kam: `02 00 00 00 80 64 00 0e 1a 2a 00 00 00 00 00 00 00`.
+### Am echten Drucker gemessen (1. Januar 2027, ein Druck)
 
-Unbekannt sind 0, 4, 5, 8, 9, 12, 13, 15 und 16. Byte 5 (`64` = 100) könnte der Akkustand in Prozent sein, das ist nur eine Vermutung. Den Fehlercode für eine leere Kartusche kennt auch das Referenzprojekt noch nicht.
+- Der Status hat 17 statt 16 Byte. Die Bytes 1, 2, 6, 7, 10 und 11 verhalten sich wie im Referenzprojekt beschrieben.
+- Ablauf: Phase 5 (Vorbereitung), `ff`, 0, 1, 2, 3, 7. Die Phasen 0 bis 2 dauern je knapp 13 Sekunden, der ganze Auftrag 69 Sekunden ab Sendebeginn.
+- Byte 3 steht beim Aufheizen auf 14 (`0e`) und geht dann auf 0. Solange Byte 1 auf 1 steht, ist ein Wert ungleich 0 also kein Fehler.
+- Phase 7 und `1/1` bleiben nach dem Druck stehen. Fertig ist ein Auftrag erst, wenn Byte 1 wieder 0 ist.
+- Byte 5 fiel mit dem Druckende von 100 auf 80. Ob das der Akkustand ist, ist offen.
+- Byte 14 war durchgehend 0.
+- Es gibt zwei weitere lesbare Merkmale, `9877e0ce` und `9877e0cf`. Ihr Inhalt ist noch unbekannt. Menüpunkt 1 und 3 lesen sie mit.
+
+Den Fehlercode für eine leere Kartusche kennt auch das Referenzprojekt noch nicht.
 
 ## Wenn etwas klemmt
 

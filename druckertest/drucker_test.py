@@ -21,9 +21,11 @@ HIER = Path(__file__).resolve().parent
 LOGS = HIER / 'protokolle'
 MESSUNGEN = LOGS / 'messungen.jsonl'
 STATUS = '9877e0cd-a4d5-4860-a50b-ac10d83b6967'
+# Zwei weitere lesbare Merkmale, die das Referenzprojekt nicht erwaehnt.
+EXTRA = {'ce': '9877e0ce-a4d5-4860-a50b-ac10d83b6967', 'cf': '9877e0cf-a4d5-4860-a50b-ac10d83b6967'}
 NAME = 'Kodak Instant'
 # Laut Referenzskript bekannte Bytes. 6/7 (Temperatur) aendern sich immer.
-BEKANNT = {1: 'beschäftigt', 2: 'Phase', 3: 'Zustand (6 = Akku leer)', 6: 'Temperatur', 7: 'Temperatur',
+BEKANNT = {1: 'beschäftigt', 2: 'Phase', 3: 'Zustand (6 = Akku leer, 14 = heizt auf)', 5: 'evtl. Akkustand in %', 6: 'Temperatur', 7: 'Temperatur',
            10: 'gedruckt', 11: 'gesamt', 14: 'Kartuschentyp'}
 LAGEN = ['normal', 'foto-steckt', 'kartusche-draussen', 'kartusche-leer', 'nach-fehldruck']
 PROBEN = 10
@@ -94,12 +96,32 @@ async def lies(c):
     return s
 
 
+async def lies_extra(c):
+    """Liest ce und cf. Nicht lesbare Merkmale fehlen im Ergebnis."""
+    werte = {}
+    for kurz, uuid in EXTRA.items():
+        try:
+            werte[kurz] = bytes(await c.read_gatt_char(uuid))
+        except Exception as e:
+            if not c.is_connected:
+                raise
+            print(f'  {kurz} nicht lesbar: {type(e).__name__}: {e}', flush=True)
+    return werte
+
+
+def zeige_roh(w):
+    text = ''.join(chr(b) if 32 <= b < 127 else '.' for b in w)
+    return f'{len(w)} Byte: {w.hex(" ")}  "{text}"'
+
+
 async def info():
     log = Protokoll('info')
     d = await finde()
     async with verbinde(d) as c:
         log(f'Gefunden: {d.name}')
         log('Status: ' + zeige(await lies(c)))
+        for kurz, w in (await lies_extra(c)).items():
+            log(f'Merkmal {kurz}: {zeige_roh(w)}')
         for dienst in c.services:
             log(f'Dienst {dienst.uuid}')
             for m in dienst.characteristics:
@@ -109,57 +131,68 @@ async def info():
 async def messen(lage):
     d = await finde()
     async with verbinde(d) as c:
-        proben = []
+        proben, extra = [], {}
         for _ in range(PROBEN):
             s = await lies(c)
             proben.append(s.hex())
             print(f'{jetzt()}  {zeige(s)}', flush=True)
+            for kurz, w in (await lies_extra(c)).items():
+                if w.hex() not in extra.setdefault(kurz, []):
+                    print(f'          {kurz}: {zeige_roh(w)}', flush=True)
+                extra[kurz].append(w.hex())
             await asyncio.sleep(1)
     LOGS.mkdir(exist_ok=True)
     with MESSUNGEN.open('a', encoding='utf-8') as f:
-        f.write(json.dumps({'zeit': datetime.now().isoformat(timespec='seconds'), 'lage': lage, 'proben': proben}) + '\n')
+        f.write(json.dumps({'zeit': datetime.now().isoformat(timespec='seconds'), 'lage': lage, 'proben': proben, 'extra': extra}) + '\n')
     print(f'Gespeichert als "{lage}".')
 
 
 def vergleich():
     if not MESSUNGEN.exists():
         raise SystemExit('Es gibt noch keine Messungen.')
-    reihen = {}
+    reihen = {}   # Lage -> Liste von Messungen, je Messung: Merkmal -> Proben
     for z in MESSUNGEN.read_text(encoding='utf-8').splitlines():
-        m = json.loads(z)
-        reihen.setdefault(m['lage'], []).append([bytes.fromhex(p) for p in m['proben']])
+        if z.strip():
+            m = json.loads(z)
+            merkmale = {'Status': m['proben'], **m.get('extra', {})}
+            reihen.setdefault(m['lage'], []).append({k: [bytes.fromhex(p) for p in v] for k, v in merkmale.items()})
     log = Protokoll('vergleich')
     for lage, r in reihen.items():
         log(f'{lage}: {len(r)} Messung(en)')
     if 'normal' not in reihen or len(reihen) < 2:
         raise SystemExit('Für den Vergleich braucht es "normal" und mindestens eine andere Lage.')
-
-    laenge = min(len(s) for r in reihen.values() for messung in r for s in messung)
-
-    def werte(lage, i):
-        return {s[i] for messung in reihen[lage] for s in messung}
-
     for lage in reihen:
-        if lage == 'normal':
+        if lage != 'normal':
+            log('')
+            log(f'normal gegen {lage}:')
+            for merkmal in ('Status', *EXTRA):
+                vergleiche_merkmal(log, merkmal, lage, reihen['normal'], reihen[lage])
+
+
+def vergleiche_merkmal(log, merkmal, lage, alle_a, alle_b):
+    # Aeltere Messungen kennen ce und cf noch nicht, sie zaehlen dort nicht mit.
+    ma, mb = ([m[merkmal] for m in alle if m.get(merkmal)] for alle in (alle_a, alle_b))
+    if not ma or not mb:
+        log(f'  {merkmal}: nicht in beiden Lagen gemessen')
+        return
+    treffer = False
+    for i in range(max(len(s) for m in ma + mb for s in m)):
+        a, b = ({s[i] if i < len(s) else None for m in mm for s in m} for mm in (ma, mb))
+        if a == b or (merkmal == 'Status' and i in (6, 7)):
             continue
-        log('')
-        log(f'normal gegen {lage}:')
-        treffer = False
-        for i in range(laenge):
-            a, b = werte('normal', i), werte(lage, i)
-            if a == b or i in (6, 7):
-                continue
-            hexa = lambda w: ' '.join(f'{x:02x}' for x in sorted(w))
-            if a & b:
-                urteil = 'überschneidet sich, nicht verlässlich'
-            elif len(reihen['normal']) < 2 or len(reihen[lage]) < 2:
-                urteil = 'UNTERSCHIED, aber erst nach je zwei Messungen belastbar'
-            else:
-                urteil = 'UNTERSCHIED in allen Messungen'
-            treffer = treffer or not a & b
-            log(f'  Byte {i:2d} ({BEKANNT.get(i, "unbekannt")}): normal={hexa(a)}  {lage}={hexa(b)}  {urteil}')
-        if not treffer:
-            log('  Kein Byte unterscheidet die beiden Lagen verlässlich (Temperatur ausgenommen).')
+        hexa = lambda w: ' '.join(sorted('fehlt' if x is None else f'{x:02x}' for x in w))
+        if a & b:
+            urteil = 'überschneidet sich, nicht verlässlich'
+        elif len(ma) < 2 or len(mb) < 2:
+            urteil = 'UNTERSCHIED, aber erst nach je zwei Messungen belastbar'
+        else:
+            urteil = 'UNTERSCHIED in allen Messungen'
+        treffer = treffer or not a & b
+        name = BEKANNT.get(i, 'unbekannt') if merkmal == 'Status' else 'unbekannt'
+        log(f'  {merkmal} Byte {i:2d} ({name}): normal={hexa(a)}  {lage}={hexa(b)}  {urteil}')
+    if not treffer:
+        log(f'  {merkmal}: kein Byte unterscheidet die beiden Lagen verlässlich'
+            + (' (Temperatur ausgenommen)' if merkmal == 'Status' else ''))
 
 
 def drucken(bild):
