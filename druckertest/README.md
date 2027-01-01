@@ -29,7 +29,7 @@ Zeigt der Vergleich keinen Unterschied, merkt der Drucker das Foto im Ruhezustan
 
 ## Test C: Papier und Kartusche (3 Minuten)
 
-1. Kartusche herausnehmen, Menüpunkt **3**, Lage `kartusche-draussen`. Wieder einsetzen und `normal` messen. Beides einmal wiederholen.
+1. Im Ruhezustand ist eine fehlende Kartusche nicht zu erkennen (siehe unten). Deshalb mit herausgenommener Kartusche Menüpunkt **2** versuchen und danach `nach-fehldruck` messen. Das kann bis zu drei Minuten dauern.
 2. Sobald eine Kartusche wirklich leer ist: `kartusche-leer` messen, einen Druck versuchen und `nach-fehldruck` messen.
 3. Menüpunkt **4**.
 
@@ -62,9 +62,10 @@ Aus dem Referenzskript bekannt:
 - Ablauf: Phase 5 (Vorbereitung), `ff`, 0, 1, 2, 3, 7. Die Phasen 0 bis 2 dauern je knapp 13 Sekunden, der ganze Auftrag 69 Sekunden ab Sendebeginn.
 - Byte 3 steht beim Aufheizen auf 14 (`0e`) und geht dann auf 0. Solange Byte 1 auf 1 steht, ist ein Wert ungleich 0 also kein Fehler.
 - Phase 7 und `1/1` bleiben nach dem Druck stehen. Fertig ist ein Auftrag erst, wenn Byte 1 wieder 0 ist.
-- Byte 5 fiel mit dem Druckende von 100 auf 80. Ob das der Akkustand ist, ist offen.
+- Byte 5 fiel mit dem Druckende von 100 auf 80. Der Drucker lief dabei auf Akku, es ist also wahrscheinlich der Akkustand.
 - Byte 14 war durchgehend 0.
-- Es gibt zwei weitere lesbare Merkmale, `9877e0ce` und `9877e0cf`. Ihr Inhalt ist noch unbekannt. Menüpunkt 1 und 3 lesen sie mit.
+- Es gibt zwei weitere lesbare Merkmale. `9877e0ce` enthält Gerätedaten (Seriennummer, Firmwarestand, Name, Bluetooth-Adresse), also nicht veröffentlichen. `9877e0cf` sieht nach Zählern und einer Liste der letzten Druckaufträge aus, das ist noch eine Vermutung.
+- **Kartusche herausgenommen:** Im Ruhezustand ändert sich in allen drei Merkmalen kein einziges Byte (je zwei Messungen mit und ohne Kartusche). Der Drucker meldet eine fehlende Kartusche also höchstens beim Druckversuch.
 
 Den Fehlercode für eine leere Kartusche kennt auch das Referenzprojekt noch nicht.
 
