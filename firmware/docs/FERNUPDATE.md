@@ -8,7 +8,7 @@ Noch nicht gebaut. Reihenfolge: WLAN-Einrichtung (Schritt 3), Serveranbindung (S
 2. Der ESP32 prüft zuerst die Signatur, dann lädt er die Datei in den freien App-Platz. Die laufende Version bleibt unberührt.
 3. Stimmen Größe und SHA-256, startet er die neue Version auf Probe.
 4. Erst nach einer angemeldeten, erfolgreichen Abfrage beim Server gilt sie als gut. Stürzt sie vorher ab oder erreicht sie den Server 10 Minuten lang nicht, startet wieder die alte.
-5. Nach 3 Fehlversuchen nimmt das Gerät dieselbe Version nicht noch einmal an und meldet das dem Server. Der WLAN-Ausfall zu Hause kostet so höchstens einen Versuch.
+5. Nach 3 Fehlversuchen meldet das Gerät die Version als gescheitert, und der Server bietet sie nicht mehr an. Gibt der Admin sie erneut frei, beginnt das Zählen von vorn. Der WLAN-Ausfall zu Hause kostet so höchstens einen Versuch.
 
 ## Signatur
 
