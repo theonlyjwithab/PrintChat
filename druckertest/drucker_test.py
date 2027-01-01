@@ -25,7 +25,7 @@ STATUS = '9877e0cd-a4d5-4860-a50b-ac10d83b6967'
 EXTRA = {'ce': '9877e0ce-a4d5-4860-a50b-ac10d83b6967', 'cf': '9877e0cf-a4d5-4860-a50b-ac10d83b6967'}
 NAME = 'Kodak Instant'
 # Laut Referenzskript bekannte Bytes. 6/7 (Temperatur) aendern sich immer.
-BEKANNT = {1: 'beschäftigt', 2: 'Phase', 3: 'Zustand (1 = kein Papier bzw. keine Kartusche, 6 = Akku leer, 14 = heizt auf)', 5: 'Akkustand in %', 6: 'Temperatur', 7: 'Temperatur',
+BEKANNT = {1: 'beschäftigt', 2: 'Phase', 3: 'Zustand (1 = Kartusche leer oder fehlt, 6 = Akku leer, 9 = Foto steckt, 14 = heizt auf)', 5: 'Akkustand in %', 6: 'Temperatur', 7: 'Temperatur',
            10: 'gedruckt', 11: 'gesamt', 14: 'Kartuschentyp'}
 LAGEN = ['normal', 'foto-steckt', 'kartusche-draussen', 'kartusche-leer', 'nach-fehldruck']
 PROBEN = 10
