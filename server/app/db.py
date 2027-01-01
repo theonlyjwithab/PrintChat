@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS devices (
   info TEXT NOT NULL DEFAULT '{}',
   blocked TEXT,
   retry_at INTEGER,
-  cartridge_start INTEGER
+  cartridge_start INTEGER,
+  update_build INTEGER,
+  update_offers INTEGER NOT NULL DEFAULT 0,
+  update_error TEXT
 );
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
@@ -57,6 +60,16 @@ CREATE INDEX IF NOT EXISTS jobs_recipient ON jobs (recipient_id, state, created)
 CREATE TABLE IF NOT EXISTS images (
   job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
   sealed BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS firmware (
+  build INTEGER PRIMARY KEY,
+  version TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  public_key TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  data BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint TEXT PRIMARY KEY,
@@ -91,7 +104,8 @@ def init():
     con = connect()
     con.execute("PRAGMA journal_mode = DELETE")
     con.executescript(SCHEMA)
-    later = {"devices": ("blocked TEXT", "retry_at INTEGER", "cartridge_start INTEGER"),
+    later = {"devices": ("blocked TEXT", "retry_at INTEGER", "cartridge_start INTEGER", "update_build INTEGER",
+                         "update_offers INTEGER NOT NULL DEFAULT 0", "update_error TEXT"),
              "users": ("notify_printed INTEGER NOT NULL DEFAULT 1", "notify_printer INTEGER NOT NULL DEFAULT 1",
                        "notify_received INTEGER NOT NULL DEFAULT 1")}
     for table, columns in later.items():  # später dazugekommen

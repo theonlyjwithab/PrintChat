@@ -66,16 +66,19 @@ def expire_leases(con):
             mark_unclear(con, job)
 
 
-def claim(con, device):
-    """Nächster Auftrag für ein bereites Gerät oder None."""
+def recover(con, device):
+    """Ein bereites Gerät hat keinen laufenden Auftrag. Gibt es doch einen, wurde es neu gestartet."""
     active = con.execute("SELECT * FROM jobs WHERE recipient_id=? AND state IN ('sending','printing')",
                          (device["user_id"],)).fetchall()
     for job in active:
-        # Ein bereites Gerät hat keinen laufenden Auftrag: Es wurde zwischendurch neu gestartet.
         if job["state"] == "printing":
             mark_unclear(con, job)
         else:
             requeue(con, job)
+
+
+def claim(con, device):
+    """Nächster Auftrag für ein bereites Gerät oder None."""
     if paused(device):
         return None
     job = con.execute("SELECT * FROM jobs WHERE recipient_id=? AND state='queued' AND not_before<=? "

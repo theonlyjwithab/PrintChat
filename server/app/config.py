@@ -16,8 +16,23 @@ MAX_BODY = 16 * 1024 * 1024
 MAX_PIXELS = 60_000_000
 MAX_WAITING = 50
 
-POLL_SECONDS = 10
-ONLINE_SECONDS = 90
+
+def _number(name, default, low, high):
+    """Zahl aus der Umgebung. Dieselben Grenzen gelten im ESP32 (docs/GERAETE-API.md)."""
+    return min(high, max(low, int(os.environ.get(name) or default)))
+
+
+# Wartezeiten der ESP32. Jedes Gerät übernimmt sie bei der nächsten Abfrage.
+POLL_SECONDS = _number("POLL_SECONDS", 10, 5, 300)
+DEVICE_SETTINGS = {
+    "status_every": _number("STATUS_SECONDS", 10, 5, 60),
+    "retry_max": _number("RETRY_MAX_SECONDS", 60, 10, 600),
+    "packet_gap_ms": _number("PACKET_GAP_MS", 20, 15, 100),
+    "max_temperature": _number("MAX_TEMPERATURE", 55, 40, 55),
+    "print_timeout": _number("PRINT_TIMEOUT_SECONDS", 180, 120, 240),
+}
+ONLINE_SECONDS = max(90, 3 * POLL_SECONDS)
+
 # So lange darf ein Gerät zu einem laufenden Auftrag schweigen.
 LEASE_SECONDS = 300
 MAX_ATTEMPTS = 5

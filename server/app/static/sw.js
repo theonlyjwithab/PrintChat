@@ -1,5 +1,5 @@
 // Nur die App-Oberfläche wird zwischengespeichert, nie Antworten von /api (also nie Fotos).
-const CACHE = "printchat-4";
+const CACHE = "printchat-5";
 const SHELL = ["/", "/static/app.css", "/static/app.js", "/static/editor.js", "/static/push.js", "/static/fonts/bricolage.woff2",
   "/static/fonts/caveat.woff2", "/static/fonts/pacifico.woff2", "/static/fonts/playfair.woff2"];
 self.addEventListener("install", (e) => {

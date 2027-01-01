@@ -8,6 +8,13 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       # Nur der Caddy-Container darf die echte Absenderadresse nennen.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      # Wartezeiten der ESP32, leer heißt Standard (docs/GERAETE-API.md)
+      POLL_SECONDS: ${POLL_SECONDS:-}
+      STATUS_SECONDS: ${STATUS_SECONDS:-}
+      RETRY_MAX_SECONDS: ${RETRY_MAX_SECONDS:-}
+      PACKET_GAP_MS: ${PACKET_GAP_MS:-}
+      MAX_TEMPERATURE: ${MAX_TEMPERATURE:-}
+      PRINT_TIMEOUT_SECONDS: ${PRINT_TIMEOUT_SECONDS:-}
     ports:
       - "${APP_BIND:-0.0.0.0}:8080:8080"
     volumes:

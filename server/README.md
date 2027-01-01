@@ -43,6 +43,17 @@ Jeder schaltet sie auf seinem Handy unter **Status** oder **Drucker** ein und w�
 
 Der Schlüssel dafür entsteht beim ersten Start in `/data/vapid.pem`. Geht er verloren, muss jeder die App einmal neu öffnen. Ändert sich die Adresse des Servers, müssen alle die Benachrichtigungen dort neu einschalten.
 
+## Firmware der ESP32 aus der Ferne aktualisieren
+
+Der Server verteilt Updates, signiert werden sie auf dem Laptop. So kann niemand fremde Software einspielen, auch nicht über einen gehackten Server.
+
+1. Einmalig auf dem Laptop: `pip install cryptography`, dann `python tools/firmware_paket.py schluessel`. **Die Schlüsseldatei und ihr Passwort an einem zweiten Ort sichern.** Gehen sie verloren, sind keine Fernupdates mehr möglich. Der angezeigte öffentliche Schlüssel kommt in die Firmware.
+2. Pro Version: `python tools/firmware_paket.py paket printchat.bin 0.3.0`.
+3. Die `.pcfw`-Datei in der App unter **Freunde**, **Firmware der Druckerbrücken** hochladen.
+4. Bei jeder Person unter **Verwalten** freigeben, zuerst beim eigenen Gerät. Erst wenn das wieder druckt, die anderen.
+
+Wartezeiten wie der Abfrage-Abstand brauchen kein Update. Sie stehen in `.env`, die Liste ist in der [Geräte-API](docs/GERAETE-API.md#wartezeiten-vom-server).
+
 ## Umzug ins Internet
 
 In `.env` die Internet-Variante aus `.env.example` eintragen (`DOMAIN` muss auf den Server zeigen, Ports 80 und 443 offen), dann:

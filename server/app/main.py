@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
-from . import config, db, device_api, imaging, push, queue, security
+from . import config, db, device_api, firmware, imaging, push, queue, security
 
 log = logging.getLogger("uvicorn.error")
 STATIC = Path(__file__).parent / "static"
@@ -463,11 +463,13 @@ def must_exist(con, user_id):
 def admin_users(_=Depends(admin_user)):
     with db.read() as con:
         rows = con.execute(
-            "SELECT u.*, d.last_seen, d.user_id IS NOT NULL AS printer, "
+            "SELECT u.*, d.last_seen, d.info, d.update_build, d.update_error, d.user_id IS NOT NULL AS printer, "
             "(SELECT count(*) FROM images i JOIN jobs j ON j.id=i.job_id WHERE j.recipient_id=u.id) AS waiting "
             "FROM users u LEFT JOIN devices d ON d.user_id=u.id ORDER BY u.name COLLATE NOCASE").fetchall()
     return [{"id": r["id"], "name": r["name"], "admin": bool(r["is_admin"]), "active": r["password_hash"] is not None,
-             "printer": bool(r["printer"]), "last_seen": r["last_seen"], "waiting": r["waiting"]} for r in rows]
+             "printer": bool(r["printer"]), "last_seen": r["last_seen"], "waiting": r["waiting"],
+             "firmware": {k: json.loads(r["info"] or "{}").get(k) for k in ("firmware", "build")},
+             "update": r["update_build"] and {"build": r["update_build"], "error": r["update_error"]}} for r in rows]
 
 
 @app.post("/api/admin/users")
@@ -496,7 +498,8 @@ def admin_device(user_id: int, _=Depends(admin_user)):
         queue.clear(con, user_id)
         con.execute("INSERT INTO devices (user_id, key_hash, public_key) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET "
                     "key_hash=excluded.key_hash, public_key=excluded.public_key, last_seen=NULL, state=NULL, "
-                    "problem=NULL, info='{}', blocked=NULL, retry_at=NULL, cartridge_start=NULL", (user_id, security.device_key_hash(key), security.device_public_key(key)))
+                    "problem=NULL, info='{}', blocked=NULL, retry_at=NULL, cartridge_start=NULL, "
+                    "update_build=NULL, update_error=NULL, update_offers=0", (user_id, security.device_key_hash(key), security.device_public_key(key)))
     return {"key": key}
 
 
@@ -512,6 +515,65 @@ def admin_delete(user_id: int, _=Depends(admin_user)):
         if must_exist(con, user_id)["is_admin"]:
             raise HTTPException(409, "Der Admin kann nicht gelöscht werden.")
         con.execute("DELETE FROM users WHERE id=?", (user_id,))
+    return {"ok": True}
+
+
+# ---------- Firmware der ESP32 ----------
+
+class FirmwareUpload(BaseModel):
+    package: str
+
+
+class Release(BaseModel):
+    build: int | None
+
+
+@app.get("/api/admin/firmware")
+def firmware_list(_=Depends(admin_user)):
+    with db.read() as con:
+        return [dict(r) for r in con.execute("SELECT build, version, size, created FROM firmware ORDER BY build DESC")]
+
+
+@app.post("/api/admin/firmware")
+def firmware_upload(body: FirmwareUpload, _=Depends(admin_user)):
+    try:
+        fw = firmware.unpack(b64(body.package))
+    except firmware.BadPackage as e:
+        raise HTTPException(422, str(e))
+    with db.tx() as con:
+        if con.execute("SELECT 1 FROM firmware WHERE build=?", (fw["build"],)).fetchone():
+            raise HTTPException(409, f"Build {fw['build']} gibt es schon. Eine neue Firmware braucht eine höhere Nummer.")
+        if con.execute("SELECT 1 FROM firmware WHERE public_key<>?", (fw["public_key"],)).fetchone():
+            raise HTTPException(409, "Dieses Paket ist mit einem anderen Schlüssel signiert als die bisherigen. Die Geräte würden es ablehnen.")
+        con.execute("INSERT INTO firmware (build, version, size, sha256, signature, public_key, created, data) VALUES (?,?,?,?,?,?,?,?)",
+                    (fw["build"], fw["version"], fw["size"], fw["sha256"], fw["signature"], fw["public_key"], queue.now(), fw["data"]))
+    return {"build": fw["build"], "version": fw["version"]}
+
+
+@app.delete("/api/admin/firmware/{build}")
+def firmware_delete(build: int, _=Depends(admin_user)):
+    with db.tx() as con:
+        con.execute("UPDATE devices SET update_build=NULL, update_error=NULL, update_offers=0 WHERE update_build=?", (build,))
+        con.execute("DELETE FROM firmware WHERE build=?", (build,))
+    return {"ok": True}
+
+
+@app.post("/api/admin/users/{user_id}/update")
+def release_update(user_id: int, body: Release, _=Depends(admin_user)):
+    """Gibt einen Build für genau ein Gerät frei, `null` zieht die Freigabe zurück."""
+    with db.tx() as con:
+        dev = con.execute("SELECT info FROM devices WHERE user_id=?", (user_id,)).fetchone()
+        if not dev:
+            raise HTTPException(404, "Hier ist kein Drucker verbunden.")
+        if body.build is not None:
+            if not con.execute("SELECT 1 FROM firmware WHERE build=?", (body.build,)).fetchone():
+                raise HTTPException(404, "Diese Firmware gibt es nicht mehr.")
+            installed = json.loads(dev["info"]).get("build")
+            if installed is None:
+                raise HTTPException(409, "Dieses Gerät hat noch keine Firmware gemeldet, die Fernupdates kann.")
+            if body.build <= installed:
+                raise HTTPException(409, "Auf dem Gerät läuft schon diese oder eine neuere Firmware.")
+        con.execute("UPDATE devices SET update_build=?, update_error=NULL, update_offers=0 WHERE user_id=?", (body.build, user_id))
     return {"ok": True}
 
 

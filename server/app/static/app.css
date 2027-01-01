@@ -173,3 +173,6 @@ summary { padding: .5rem 0; font-weight: 600; color: var(--blue); }
 .switch input { flex: none; width: 1.5rem; height: 1.5rem; accent-color: var(--ink); }
 .offer:empty { display: none; }
 .offer button { width: 100%; }
+.upload { display: inline-block; padding: .6rem 1rem; border: 1.5px solid var(--line); border-radius: .6rem; background: var(--card); font-weight: 600; cursor: pointer; }
+.list > li > div > .badge { display: block; }
+.add + details { margin-top: 1.5rem; }

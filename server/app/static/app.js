@@ -384,15 +384,48 @@ function reveal(title, text, value) {
 }
 const showInviteLink = (name, link) => reveal(`Link für ${name}`, `Schick diesen Link an ${name}. Er gilt 7 Tage und nur einmal.`, link);
 
+const UPDATE_ERRORS = {
+  signature: "Signatur ungültig", download: "Laden abgebrochen", hash: "Datei beschädigt", flash: "Speichern fehlgeschlagen",
+  rollback: "neue Version lief nicht, die alte läuft wieder", no_answer: "das Gerät hat es nicht installiert",
+};
+
+function firmwareBox(builds, again) {
+  const pick = h("input", {
+    type: "file", accept: ".pcfw", class: "sr", onchange: async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const url = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+        const fw = await post("/admin/firmware", { package: url.slice(url.indexOf(",") + 1) });
+        toast(`Firmware ${fw.version} ist hochgeladen. Gib sie jetzt pro Gerät frei.`);
+        await again();
+      } catch (x) { toast(x.message || "Die Datei lässt sich nicht lesen."); }
+    },
+  });
+  return h("details", {}, h("summary", {}, "Firmware der Druckerbrücken"),
+    builds.length ? h("ul", { class: "list" }, builds.map((b) => h("li", {},
+      h("div", {}, h("strong", {}, b.version), h("span", { class: "hint" }, `Build ${b.build}, hochgeladen ${when(b.created)}`)),
+      h("button", { class: "quiet", onclick: act(async () => {
+        if (await ask(`Firmware ${b.version} vom Server löschen? Offene Freigaben dafür enden.`, "Löschen")) { await api(`/admin/firmware/${b.build}`, { method: "DELETE" }); await again(); }
+      }) }, "Löschen")))) : h("p", { class: "empty" }, "Noch keine Firmware hochgeladen."),
+    h("label", { class: "upload" }, pick, "Firmware-Paket hochladen"));
+}
+
 async function showPeople() {
-  const users = await api("/admin/users");
+  const [users, builds] = await Promise.all([api("/admin/users"), api("/admin/firmware")]);
   if (state.tab !== "people") return;
   const again = async () => { state.me = await api("/me"); await showPeople(); };
+  const versionOf = (build) => builds.find((b) => b.build === build)?.version ?? `Build ${build}`;
+  const newest = builds[0];
   const row = (u) => h("li", {},
     h("div", {}, h("strong", {}, u.name + (u.admin && u.name !== "Admin" ? " (Admin)" : "")),
       h("span", { class: "hint" }, [u.active ? null : "Einladung offen",
         !u.printer ? "kein Drucker" : u.last_seen ? "Drucker zuletzt " + when(u.last_seen) : "Drucker noch nicht gemeldet",
-        u.waiting && `${u.waiting} wartend`].filter(Boolean).join(" · "))),
+        u.firmware.firmware && `Firmware ${u.firmware.firmware}`,
+        u.waiting && `${u.waiting} wartend`].filter(Boolean).join(" · ")),
+      u.update && h("span", { class: "badge " + (u.update.error ? "bad" : "wait") }, u.update.error
+        ? `Update auf ${versionOf(u.update.build)} gescheitert: ${UPDATE_ERRORS[u.update.error] || u.update.error}` : `Update auf ${versionOf(u.update.build)} freigegeben`)),
     h("details", {}, h("summary", {}, "Verwalten"), h("div", { class: "actions" },
       h("button", {
         onclick: act(async () => {
@@ -403,6 +436,14 @@ async function showPeople() {
         }),
       }, u.printer ? "Neuer Geräteschlüssel" : "Drucker verbinden"),
       h("button", { onclick: act(async () => showInviteLink(u.name, (await post(`/admin/users/${u.id}/invite`)).invite)) }, u.active ? "Link für neues Passwort" : "Neuer Einladungslink"),
+      newest && u.firmware.build != null && u.firmware.build < newest.build && (!u.update || u.update.error || u.update.build < newest.build) && h("button", {
+        onclick: act(async () => {
+          if (await ask(`Update auf ${newest.version} für ${u.name} freigeben? Probier neue Firmware zuerst an deinem eigenen Gerät aus.`, "Freigeben", { danger: false })) {
+            await post(`/admin/users/${u.id}/update`, { build: newest.build }); await again();
+          }
+        }),
+      }, `Update auf ${newest.version} freigeben`),
+      u.update && h("button", { onclick: act(async () => { await post(`/admin/users/${u.id}/update`, { build: null }); await again(); }) }, "Update zurückziehen"),
       u.waiting > 0 && h("button", {
         class: "danger", onclick: act(async () => {
           if (await ask(`Alle wartenden Fotos für ${u.name} löschen?`, "Alle löschen")) { await post(`/admin/users/${u.id}/clear`); await again(); }
@@ -427,7 +468,7 @@ async function showPeople() {
   h("details", {}, h("summary", {}, "Passwort selbst festlegen"),
     field("Passwort, mindestens 8 Zeichen", { name: "password", type: "password", minLength: 8, autocomplete: "new-password" })),
   h("button", { class: "primary" }, "Hinzufügen"));
-  show(h("section", {}, h("h1", {}, "Freunde"), h("ul", { class: "list" }, users.map(row)), h("h2", {}, "Jemanden einladen"), form));
+  show(h("section", {}, h("h1", {}, "Freunde"), h("ul", { class: "list" }, users.map(row)), h("h2", {}, "Jemanden einladen"), form, firmwareBox(builds, again)));
 }
 
 // ---------- Benachrichtigungen ----------

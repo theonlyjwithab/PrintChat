@@ -9,7 +9,8 @@ Basis: `{Server}/api/device/v1`. Alle Anfragen brauchen `Authorization: Bearer <
 ## Ablauf
 
 ```
-POST /poll  ──► job: null  ──► poll_after Sekunden warten, wieder von vorn
+POST /poll  ──► update     ──► Firmware laden, neu starten (siehe Fernupdate)
+            ├─► job: null  ──► poll_after Sekunden warten, wieder von vorn
             └─► job        ──► GET  /jobs/{id}/image    (ganz oder in Stücken)
                                BLE-Übertragung
                                POST /jobs/{id}/status   {"state": "printing"}   alle ~10 s
@@ -24,7 +25,9 @@ Zugleich Lebenszeichen und Frage nach Arbeit.
 {
   "state": "ready",
   "problem": null,
-  "firmware": "0.1.0",
+  "firmware": "0.3.0",
+  "firmware_build": 12,
+  "update_failed": null,
   "rssi": -61,
   "printer": {"name": "Kodak Instant-1234", "temperature": 31, "battery": 80, "jobs_done": 18, "jobs_failed": 3, "status_raw": "00ff…"}
 }
@@ -34,6 +37,8 @@ Zugleich Lebenszeichen und Frage nach Arbeit.
 | --- | --- |
 | `state` (Pflicht) | `ready`: Drucker per BLE erreichbar, nicht beschäftigt, kühl genug. **Nur dann gibt es Aufträge.** `busy`: arbeitet noch. `not_ready`: Drucker fehlt oder hat ein Problem. |
 | `problem` | Einer der Codes unten oder `null`. Jede Meldung ersetzt die vorige. |
+| `firmware`, `firmware_build` | Version als Text für die Anzeige und fortlaufende ganze Zahl. Ohne `firmware_build` gibt es keine Fernupdates. |
+| `update_failed` | `{"build": 13, "reason": "rollback"}`, wenn ein Update gescheitert ist (siehe Fernupdate). |
 | `printer.battery` | Akku in Prozent, 0 bis 100 (Statusbyte `[5]`, sehr wahrscheinlich, in 20er-Stufen). |
 | `printer.jobs_done`, `jobs_failed` | Zähler des Druckers für fertige und gescheiterte Aufträge, 16 Bit little endian ab Byte 4 und 16 von `9877e0cf`. Roh melden, den Stand seit dem Kartuschenwechsel rechnet der Server. Am besten nach jedem Druck neu lesen. |
 | `printer.status_raw` | Alle Statusbytes als Hex. Die Länge ist frei (1 bis 64 Byte), gemessen wurden 17 statt 16. |
@@ -43,12 +48,33 @@ Alle Felder außer `state` sind freiwillig. Fehlt in `printer` ein Wert, bleibt 
 Antwort:
 
 ```json
-{"job": {"id": "d124634c79363e70", "size": 97190, "sha256": "…", "copies": 1}, "hold": false, "poll_after": 10}
+{
+  "job": {"id": "d124634c79363e70", "size": 97190, "sha256": "…", "copies": 1},
+  "hold": false,
+  "update": null,
+  "poll_after": 10,
+  "settings": {"status_every": 10, "retry_max": 60, "packet_gap_ms": 20, "max_temperature": 55, "print_timeout": 180}
+}
 ```
 
 - `job` ist `null`, wenn nichts ansteht.
 - `hold: true`: Die Warteschlange pausiert wegen eines Druckerproblems (siehe Problem-Codes). Einfach weiter pollen.
 - **`ready` heißt auch: kein Auftrag läuft.** Meldet das Gerät während eines Auftrags `ready`, nimmt der Server an, dass es neu gestartet ist. War die Übertragung noch nicht fertig (`sending`), kommt der Auftrag noch einmal. War der Druck schon gemeldet (`printing`), fragt die App den Besitzer, ob das Foto da ist, damit nichts doppelt gedruckt wird.
+
+**Verträglichkeit:** Geräte und Server sind unterschiedlich alt. Beide ignorieren unbekannte Felder. Neue Felder kommen nur dazu, vorhandene ändern nie ihre Bedeutung.
+
+### Wartezeiten vom Server
+
+Das Gerät übernimmt `poll_after` und `settings` bei jeder Antwort. Fehlt ein Wert, gilt der Standard. Liegt er außerhalb der Grenzen, nimmt das Gerät die Grenze, damit eine falsche Einstellung auf dem Server nichts beschädigt.
+
+| Feld | Bedeutung | Standard | Grenzen | Variable in `.env` |
+| --- | --- | --- | --- | --- |
+| `poll_after` | Sekunden bis zur nächsten Abfrage | 10 | 5 bis 300 | `POLL_SECONDS` |
+| `status_every` | Sekunden zwischen `printing`-Meldungen | 10 | 5 bis 60 | `STATUS_SECONDS` |
+| `retry_max` | längster Abstand in Sekunden, wenn der Server nicht antwortet | 60 | 10 bis 600 | `RETRY_MAX_SECONDS` |
+| `packet_gap_ms` | Abstand der BLE-Datenpakete in Millisekunden | 20 | 15 bis 100 | `PACKET_GAP_MS` |
+| `max_temperature` | ab diesem Temperaturwert mit dem Druck warten | 55 | 40 bis 55 | `MAX_TEMPERATURE` |
+| `print_timeout` | Sekunden nach dem Senden, bis ein Druck ohne Ergebnis als `unclear` gilt | 180 | 120 bis 240 | `PRINT_TIMEOUT_SECONDS` |
 
 ## `GET /jobs/{id}/image`
 
@@ -60,6 +86,32 @@ Das fertige JPEG (640×1024, baseline), schon mit Nullen aufgefüllt. Unverände
 - Nur solange der Auftrag `sending` ist, sonst `409`.
 
 Empfehlung für Boards ohne PSRAM: Stücke, die Vielfache von 200 Byte sind (Datenpaket `n = 200`), und ein Stück im Voraus laden, damit beim 20-ms-Takt keine Lücke entsteht. Wie lange Pausen der Drucker verzeiht, ist noch nicht gemessen. Falls er sie nicht verzeiht, kann das Bild erst vollständig in eine Flash-Partition und von dort zum Drucker gehen. Sie sollte nach dem Druck überschrieben werden, damit auch im ESP32 kein Foto bleibt.
+
+## Fernupdate
+
+Gibt der Admin für dieses Gerät einen neueren Build frei, steht er in der Antwort auf `/poll`, nie zusammen mit einem Auftrag und nie bei `busy`:
+
+```json
+"update": {"build": 13, "size": 1204352, "sha256": "…", "signature": "MEUCIQ…"}
+```
+
+Ein Update kommt vor wartenden Aufträgen. Sonst bekäme ein Gerät, das wegen eines Fehlers nicht druckt, die Korrektur nie. Die Aufträge bleiben in der Warteschlange.
+
+1. **Zuerst prüfen, dann laden.** `build` muss größer sein als der laufende, `size` höchstens 1.900.544. `signature` ist ECDSA P-256 mit SHA-256, DER in Base64, über diesen Text (jede Zeile endet mit `\n`, SHA-256 in kleinen Hex-Zeichen). Geprüft wird mit dem in der Firmware eingebauten öffentlichen Schlüssel:
+   ```
+   printchat-fw
+   13
+   1204352
+   <sha256>
+   ```
+2. `GET /firmware/{build}` lädt die Datei, auch in Stücken mit `Range`, in den freien App-Platz. Nicht oder nicht mehr freigegeben: `410`.
+3. Stimmen Größe und SHA-256, startet die neue Version auf Probe. Sie gilt als gut, sobald ein angemeldeter `/poll` mit `200` beantwortet wird. Sonst startet die alte wieder.
+4. Die neue Version meldet ihren `firmware_build`. Damit ist das Update für den Server erledigt.
+5. Klappt es nicht, meldet das Gerät `update_failed` bei jedem `/poll`, bis es einen neueren Build bekommt. `reason` ist `signature`, `download`, `hash`, `flash` oder `rollback`. Der Server bietet diesen Build dann nicht mehr an, bis der Admin ihn erneut freigibt. Wie oft das Gerät vorher selbst wiederholt, entscheidet die Firmware. Nach 10 Angeboten ohne Erfolg oder Meldung gibt der Server von sich aus auf.
+
+Gibt der Admin einen gescheiterten Build erneut frei, steht er wieder in der Antwort. Das ist ein ausdrücklicher neuer Auftrag: Das Gerät löscht seine alte Fehlmeldung und seinen Versuchszähler und beginnt von vorn. Schickt es `update_failed` danach weiter mit, gilt auch der neue Versuch als gescheitert.
+
+**Firmware-Paket (`.pcfw`):** Zeile `PRINTCHAT-FW1`, eine Zeile JSON mit `build`, `version`, `signature` und `public_key`, danach unverändert die Firmware. `tools/firmware_paket.py` erzeugt es auf dem Laptop. Es liest den Build aus der Kennung `PRINTCHAT-BUILD:13;`, die genau einmal in der Firmware stehen muss. Der private Schlüssel kommt nie auf den Server. Der Server prüft das Paket beim Hochladen, verbindlich ist aber nur die Prüfung im ESP32.
 
 ## `POST /jobs/{id}/status`
 
@@ -113,9 +165,9 @@ Der ESP32 braucht dafür keine eigene Wiederholung: Er pollt weiter mit `ready` 
 | --- | --- | --- |
 | `401` | Schlüssel falsch oder ersetzt | nicht weiter pollen, Einrichtung anbieten (z. B. LED) |
 | `409` | Auftrag passt nicht zum Zustand | Auftrag verwerfen, weiter pollen |
-| `410` | Auftrag gelöscht oder zurückgezogen | Auftrag verwerfen, weiter pollen. Läuft der Druck schon, zu Ende drucken lassen. |
+| `410` | Auftrag gelöscht oder zurückgezogen, Update nicht mehr freigegeben | Auftrag verwerfen, weiter pollen. Läuft der Druck schon, zu Ende drucken lassen. |
 | `413`, `422` | Anfrage fehlerhaft | Firmwarefehler |
-| `5xx`, keine Verbindung | Server weg | mit wachsendem Abstand bis 60 s erneut versuchen |
+| `5xx`, keine Verbindung | Server weg | mit wachsendem Abstand bis `retry_max` erneut versuchen |
 
 ## TLS und Bildverschlüsselung
 
