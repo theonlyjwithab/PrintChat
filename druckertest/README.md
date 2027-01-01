@@ -56,7 +56,9 @@ Aus dem Referenzskript bekannt:
 | 10, 11 | gedruckt, gesamt |
 | 14 | Kartuschentyp |
 
-Unbekannt sind 0, 4, 5, 8, 9, 12, 13 und 15. Den Fehlercode für eine leere Kartusche kennt auch das Referenzprojekt noch nicht.
+Der erste getestete Drucker liefert 17 statt der dort genannten 16 Byte. Ob die Bedeutungen oben dafür unverändert gelten, zeigt erst ein Druck. Im Leerlauf kam: `02 00 00 00 80 64 00 0e 1a 2a 00 00 00 00 00 00 00`.
+
+Unbekannt sind 0, 4, 5, 8, 9, 12, 13, 15 und 16. Byte 5 (`64` = 100) könnte der Akkustand in Prozent sein, das ist nur eine Vermutung. Den Fehlercode für eine leere Kartusche kennt auch das Referenzprojekt noch nicht.
 
 ## Wenn etwas klemmt
 

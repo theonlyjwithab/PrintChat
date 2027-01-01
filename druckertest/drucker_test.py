@@ -1,6 +1,6 @@
 """Testhelfer fuer den KODAK Mini 2 Retro (P210R).
 
-Liest nur den 16-Byte-Status per Bluetooth LE und schreibt ihn mit. Dieses Skript
+Liest nur den Status per Bluetooth LE und schreibt ihn mit. Dieses Skript
 sendet selbst nie etwas an den Drucker. Gedruckt wird ausschliesslich mit dem
 unveraenderten Referenzskript kodak_ble.py, das hier nur gestartet wird.
 
@@ -88,8 +88,9 @@ def verbinde(d):
 
 async def lies(c):
     s = bytes(await c.read_gatt_char(STATUS))
-    if len(s) != 16:
-        raise SystemExit(f'Unerwarteter Status mit {len(s)} statt 16 Byte: {s.hex(" ")}')
+    # Das Referenzprojekt nennt 16 Byte, Eljos Drucker liefert 17.
+    if len(s) < 16:
+        raise RuntimeError(f'Status zu kurz, {len(s)} Byte: {s.hex(" ")}')
     return s
 
 
@@ -133,6 +134,8 @@ def vergleich():
     if 'normal' not in reihen or len(reihen) < 2:
         raise SystemExit('Für den Vergleich braucht es "normal" und mindestens eine andere Lage.')
 
+    laenge = min(len(s) for r in reihen.values() for messung in r for s in messung)
+
     def werte(lage, i):
         return {s[i] for messung in reihen[lage] for s in messung}
 
@@ -142,7 +145,7 @@ def vergleich():
         log('')
         log(f'normal gegen {lage}:')
         treffer = False
-        for i in range(16):
+        for i in range(laenge):
             a, b = werte('normal', i), werte(lage, i)
             if a == b or i in (6, 7):
                 continue
