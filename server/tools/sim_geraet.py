@@ -2,7 +2,7 @@
 """Simulierter ESP32 zum Ausprobieren ohne Drucker. Braucht nur Python 3.
 
   python3 tools/sim_geraet.py http://localhost:8080 GERÄTESCHLÜSSEL [--speichern ORDNER] [--dauer 72]
-                              [--problem paper_empty] [--fehler] [--einmal]
+                              [--problem printer_unreachable] [--fehler [cartridge_missing]] [--einmal]
 
 Ohne --speichern wird nichts auf die Festplatte geschrieben."""
 import argparse
@@ -17,11 +17,11 @@ ap = argparse.ArgumentParser()
 ap.add_argument("server"); ap.add_argument("key")
 ap.add_argument("--speichern", type=Path, help="fertige Druckbilder hier ablegen")
 ap.add_argument("--dauer", type=float, default=10, help="Druckdauer in Sekunden (echt: etwa 72)")
-ap.add_argument("--problem", help="nicht bereit melden, z. B. paper_empty")
-ap.add_argument("--fehler", action="store_true", help="jeden Druck mit battery_low abbrechen")
+ap.add_argument("--problem", help="nicht bereit melden, z. B. printer_unreachable")
+ap.add_argument("--fehler", nargs="?", const="battery_low", metavar="CODE", help="jeden Druck mit diesem Problem-Code abbrechen")
 ap.add_argument("--einmal", action="store_true", help="nach einer Abfrage samt Druck beenden")
 a = ap.parse_args()
-PRINTER = {"name": "Kodak Instant-SIM", "temperature": 31}
+PRINTER = {"name": "Kodak Instant-SIM", "temperature": 31, "battery": 80, "jobs_done": 18, "jobs_failed": 3}
 
 
 def call(method, path, body=None):
@@ -45,12 +45,14 @@ def run(job):
         a.speichern.mkdir(parents=True, exist_ok=True)
         (a.speichern / f"{job['id']}.jpg").write_bytes(data)
     if a.fehler:
-        return status("failed", problem="battery_low")
+        PRINTER["jobs_failed"] += 1
+        return status("failed", problem=a.fehler)
     status("printing")
     end = time.time() + a.dauer
     while time.time() < end:
         time.sleep(min(10, max(0, end - time.time())))
         status("printing")
+    PRINTER["jobs_done"] += 1
     status("printed")
 
 
@@ -63,7 +65,7 @@ while True:
         if r["job"]:
             run(r["job"]); wait = 0
         elif r["hold"]:
-            print("Wartet, bis das Foto entnommen ist")
+            print("Server hält die Warteschlange an, bis der Besitzer in der App bestätigt")
     except urllib.error.HTTPError as e:
         print("Server:", e.code, e.read().decode())
         if e.code == 401:

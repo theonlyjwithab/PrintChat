@@ -312,6 +312,12 @@ def send(body: Send, user=Depends(current_user)):
 SENDER_VIEW = {"failed": "queued", "sending": "printing"}
 
 
+def sheets(dev):
+    """Blätter seit dem Kartuschenwechsel, aus dem 16-Bit-Zähler des Druckers."""
+    done = (json.loads(dev["info"]).get("printer") or {}).get("jobs_done")
+    return None if done is None or dev["cartridge_start"] is None else (done - dev["cartridge_start"]) % 65536
+
+
 @app.get("/api/overview")
 def overview(user=Depends(current_user)):
     with db.read() as con:
@@ -330,7 +336,8 @@ def overview(user=Depends(current_user)):
         "printer": dev and {
             "online": bool(dev["last_seen"] and dev["last_seen"] > queue.now() - config.ONLINE_SECONDS
                            or dev["state"] == "busy" and dev["last_seen"] > queue.now() - config.LEASE_SECONDS),
-            "last_seen": dev["last_seen"], "state": dev["state"], "problem": dev["problem"],
+            "last_seen": dev["last_seen"], "state": dev["state"], "problem": dev["blocked"] or dev["problem"],
+            "blocked": bool(dev["blocked"]), "sheets": sheets(dev),
             "holding": bool(dev["holding"]), "hold_after_print": bool(dev["hold_after_print"]),
             "info": json.loads(dev["info"]),
         },
@@ -373,6 +380,21 @@ def printer_settings(body: PrinterSettings, user=Depends(current_user)):
 def printer_taken(user=Depends(current_user)):
     with db.tx() as con:
         con.execute("UPDATE devices SET holding=0 WHERE user_id=?", (user["id"],))
+    return {"ok": True}
+
+
+class Resolved(BaseModel):
+    new_cartridge: bool = False
+
+
+@app.post("/api/printer/resolved")
+def printer_resolved(body: Resolved, user=Depends(current_user)):
+    """Der Besitzer hat das Problem behoben oder die Kartusche gewechselt."""
+    with db.tx() as con:
+        con.execute("UPDATE devices SET blocked=NULL, problem=NULL WHERE user_id=?", (user["id"],))
+        if body.new_cartridge:
+            con.execute("UPDATE devices SET cartridge_start=json_extract(info, '$.printer.jobs_done') WHERE user_id=?",
+                        (user["id"],))
     return {"ok": True}
 
 
@@ -433,7 +455,7 @@ def admin_device(user_id: int, _=Depends(admin_user)):
         queue.clear(con, user_id)
         con.execute("INSERT INTO devices (user_id, key_hash, public_key) VALUES (?,?,?) ON CONFLICT (user_id) DO UPDATE SET "
                     "key_hash=excluded.key_hash, public_key=excluded.public_key, holding=0, last_seen=NULL, state=NULL, "
-                    "problem=NULL, info='{}'", (user_id, security.device_key_hash(key), security.device_public_key(key)))
+                    "problem=NULL, info='{}', blocked=NULL, cartridge_start=NULL", (user_id, security.device_key_hash(key), security.device_public_key(key)))
     return {"key": key}
 
 

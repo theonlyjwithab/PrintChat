@@ -11,6 +11,9 @@ from . import config
 
 FINAL = ("printed", "cancelled")
 ACTIVE = ("sending", "printing")
+# Hier hilft kein neuer Versuch, sondern nur der Besitzer. Im Ruhezustand erkennt der Drucker
+# diese Probleme nicht, deshalb merkt sich der Server sie, bis der Besitzer sie bestätigt.
+NEEDS_OWNER = ("cartridge_missing", "cartridge_empty", "paper_empty", "photo_stuck")
 
 
 def now() -> int:
@@ -28,6 +31,15 @@ def requeue(con, job, delay=0):
         set_state(con, job["id"], "failed")
     else:
         set_state(con, job["id"], "queued", now() + delay)
+
+
+def report_failed(con, job, problem):
+    if problem in NEEDS_OWNER:
+        con.execute("UPDATE jobs SET attempts=attempts-1 WHERE id=?", (job["id"],))
+        con.execute("UPDATE devices SET blocked=? WHERE user_id=?", (problem, job["recipient_id"]))
+        set_state(con, job["id"], "queued")
+    else:
+        requeue(con, job, config.RETRY_SECONDS)
 
 
 def expire_leases(con):
@@ -49,7 +61,7 @@ def claim(con, device):
             set_state(con, job["id"], "unclear")
         else:
             requeue(con, job)
-    if device["holding"]:
+    if device["holding"] or device["blocked"]:
         return None
     job = con.execute("SELECT * FROM jobs WHERE recipient_id=? AND state='queued' AND not_before<=? "
                       "ORDER BY created, rowid LIMIT 1", (device["user_id"], now())).fetchone()
@@ -60,6 +72,7 @@ def claim(con, device):
 
 def mark_printed(con, job):
     set_state(con, job["id"], "printed")
+    con.execute("UPDATE devices SET blocked=NULL WHERE user_id=?", (job["recipient_id"],))
     con.execute("UPDATE devices SET holding=1, problem=NULL WHERE user_id=? AND hold_after_print=1", (job["recipient_id"],))
 
 

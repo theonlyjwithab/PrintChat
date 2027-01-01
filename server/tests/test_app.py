@@ -215,3 +215,44 @@ def test_range_download(w):
         parts += r.content; pos += len(r.content)
     assert parts == whole
     assert get(f"bytes={job['size']}-").status_code == 416 and get("bytes=abc").status_code == 416
+
+
+def test_missing_cartridge_keeps_image_and_warns_owner_only(w):
+    w.send()
+    jana, tom = w.users["Jana"], w.users["Tom"]
+    for _ in range(config.MAX_ATTEMPTS + 1):  # zählt nicht als Versuch
+        job = w.poll()["job"]
+        w.report(job, "printing")
+        assert w.report(job, "failed", problem="cartridge_missing").status_code == 200
+        p = w.poll()  # Gerät meldet sich bereit, weil der Drucker im Ruhezustand nichts merkt
+        assert p["job"] is None and p["hold"] is True
+        printer = jana.get("/api/overview").json()["printer"]
+        assert printer["blocked"] and printer["problem"] == "cartridge_missing"
+        assert w.sent()[0]["state"] == "queued" and "cartridge" not in tom.get("/api/overview").text
+        assert w.sql("SELECT count(*) FROM images") == [(1,)]
+        jana.post("/api/printer/resolved", json={"new_cartridge": True})
+    again = w.poll()["job"]
+    assert again["id"] == job["id"]
+    w.report(again, "printed")
+    assert w.sql("SELECT count(*) FROM images") == [(0,)]
+
+
+def test_counters_and_battery(w):
+    get = lambda: w.users["Jana"].get("/api/overview").json()["printer"]
+    w.poll(printer={"battery": 80, "jobs_done": 65530, "jobs_failed": 4, "status_raw": "00" * 17})
+    assert get()["sheets"] is None
+    w.users["Jana"].post("/api/printer/resolved", json={"new_cartridge": True})
+    assert get()["sheets"] == 0
+    w.poll(printer={"jobs_done": 2})  # 16-Bit-Zähler läuft über
+    assert get()["sheets"] == 8 and get()["info"]["printer"]["battery"] == 80
+
+
+def test_old_database_gets_new_columns(tmp_path, monkeypatch):
+    import sqlite3
+    from app import db
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    con = sqlite3.connect(tmp_path / "printchat.db")
+    con.executescript(db.SCHEMA.replace(",\n  blocked TEXT,\n  cartridge_start INTEGER", "")); con.close()
+    db.init(); db.init()
+    with db.read() as con:
+        con.execute("SELECT blocked, cartridge_start FROM devices")

@@ -26,7 +26,7 @@ Zugleich Lebenszeichen und Frage nach Arbeit.
   "problem": null,
   "firmware": "0.1.0",
   "rssi": -61,
-  "printer": {"name": "Kodak Instant-1234", "temperature": 31, "status_raw": "00ff…"}
+  "printer": {"name": "Kodak Instant-1234", "temperature": 31, "battery": 80, "jobs_done": 18, "jobs_failed": 3, "status_raw": "00ff…"}
 }
 ```
 
@@ -34,9 +34,11 @@ Zugleich Lebenszeichen und Frage nach Arbeit.
 | --- | --- |
 | `state` (Pflicht) | `ready`: Drucker per BLE erreichbar, nicht beschäftigt, kühl genug. **Nur dann gibt es Aufträge.** `busy`: arbeitet noch. `not_ready`: Drucker fehlt oder hat ein Problem. |
 | `problem` | Einer der Codes unten oder `null`. Jede Meldung ersetzt die vorige. |
-| `printer.status_raw` | Die 16 Statusbytes als 32 Hex-Zeichen, sonst weglassen. |
+| `printer.battery` | Akku in Prozent, 0 bis 100 (Statusbyte `[5]`, sehr wahrscheinlich, in 20er-Stufen). |
+| `printer.jobs_done`, `jobs_failed` | Zähler des Druckers für fertige und gescheiterte Aufträge, 16 Bit little endian ab Byte 4 und 16 von `9877e0cf`. Roh melden, den Stand seit dem Kartuschenwechsel rechnet der Server. Am besten nach jedem Druck neu lesen. |
+| `printer.status_raw` | Alle Statusbytes als Hex. Die Länge ist frei (1 bis 64 Byte), gemessen wurden 17 statt 16. |
 
-Alle Felder außer `state` sind freiwillig.
+Alle Felder außer `state` sind freiwillig. Fehlt in `printer` ein Wert, bleibt der zuletzt gemeldete stehen. Seriennummer und MAC aus `9877e0ce` nicht senden.
 
 Antwort:
 
@@ -45,7 +47,7 @@ Antwort:
 ```
 
 - `job` ist `null`, wenn nichts ansteht.
-- `hold: true`: Der Server wartet, bis das letzte Foto entnommen wurde.
+- `hold: true`: Der Server wartet, bis das letzte Foto entnommen oder ein Problem behoben wurde. Einfach weiter pollen.
 - **`ready` heißt auch: kein Auftrag läuft.** Meldet das Gerät während eines Auftrags `ready`, nimmt der Server an, dass es neu gestartet ist. War die Übertragung noch nicht fertig (`sending`), kommt der Auftrag noch einmal. War der Druck schon gemeldet (`printing`), fragt die App den Besitzer, ob das Foto da ist, damit nichts doppelt gedruckt wird.
 
 ## `GET /jobs/{id}/image`
@@ -69,21 +71,39 @@ Empfehlung für Boards ohne PSRAM: Stücke, die Vielfache von 200 Byte sind (Dat
 | --- | --- | --- |
 | `sending` | optional während der BLE-Übertragung | hält den Auftrag am Leben |
 | `printing` | sobald alle Daten beim Drucker sind, dann etwa alle 10 s | ab jetzt kein automatischer Neuversuch mehr |
-| `printed` | Statusbyte `[10] >= [11]` und nicht mehr busy | **Bild wird endgültig gelöscht** |
-| `failed` | sicher nichts gedruckt (z. B. BLE abgebrochen, Druckerzustand 6) | neuer Versuch nach 60 s, nach 5 Versuchen entscheidet der Besitzer |
+| `printed` | busy ging von 1 auf 0 **und** Statusbyte `[10] >= [11]` | **Bild wird endgültig gelöscht** |
+| `failed` | sicher nichts gedruckt (z. B. BLE abgebrochen, Druckerzustand 6) | Bild bleibt erhalten. Je nach `problem` wartet der Server auf den Besitzer (siehe unten), sonst neuer Versuch nach 60 s, nach 5 Versuchen entscheidet der Besitzer |
 | `unclear` | Ausgang unbekannt | der Besitzer entscheidet in der App |
 
 Ohne Meldung gilt ein Auftrag nach **5 Minuten** als abgebrochen. `printed` darf wiederholt werden und zählt auch verspätet. Kommt auf `printed` keine Antwort, also wiederholen, bis eine da ist.
 
+### Statusbytes richtig deuten
+
+Gemessen an einem P210R, Firmware von 2026-03-19:
+
+- **Alte Werte bleiben stehen.** Gedruckt/gesamt, Phase 7 und der Fehlercode gehören bis zum nächsten Auftrag noch zum vorigen. Erst auswerten, nachdem busy in diesem Auftrag einmal 1 war.
+- **Phase 7 allein heißt nicht gedruckt.** Auch ein Fehlversuch endet mit Phase 7.
+
+| Byte `[3]` | Bedeutung | Melden |
+| --- | --- | --- |
+| `14` | heizt auf, busy ist 1 | kein Fehler, weiter `printing` |
+| `1`, busy 0, 0 gedruckt | Druckversuch ohne Kartusche, nach etwa 33 s. Ob eine leere Kartusche dasselbe meldet, ist offen. | `failed` mit `cartridge_missing` |
+| `6` | Akku leer (laut Referenzskript) | `failed` mit `battery_low` |
+| anderer Wert, busy 0, nicht gedruckt | unbekannt | `unclear` mit `printer_error` |
+
+Nach Fehler 1 druckt der Drucker ohne Neustart weiter. Das Gerät darf also gleich wieder `ready` melden.
+
 ## `POST /photo-taken`
 
-Optional, für einen Taster am ESP32: „Foto ist entnommen“. Hebt `hold` auf, wie der Knopf in der App. Kein Body nötig.
+Optional, für einen Taster am ESP32: „Foto ist entnommen“. Hebt `hold` auf, auch nach einem behobenen Problem, wie der Knopf in der App. Kein Body nötig.
 
 ## Problem-Codes
 
-`paper_empty`, `cartridge_empty`, `battery_low`, `too_hot`, `photo_stuck`, `printer_unreachable`, `printer_error`
+`cartridge_missing`, `cartridge_empty`, `paper_empty`, `photo_stuck`, `battery_low`, `too_hot`, `printer_unreachable`, `printer_error`
 
-Diese Hinweise sieht nur der Druckerbesitzer, nicht der Absender. Ob der Drucker Papier, Kartusche und steckendes Foto überhaupt meldet, klärt der Druckertest. Laut Referenzskript steht Byte `[3]` = 6 für `battery_low` und Byte `[14]` für den Kartuschentyp.
+Kommt einer der ersten vier mit `failed`, hält der Server die Warteschlange an und warnt den Besitzer, bis er das Problem in der App als behoben bestätigt. Der Fehlversuch zählt nicht, das Bild bleibt erhalten. Grund: Im Ruhezustand erkennt der Drucker weder eine fehlende Kartusche noch ein steckendes Foto.
+
+Diese Hinweise sieht nur der Druckerbesitzer, nicht der Absender.
 
 ## Fehlercodes
 

@@ -319,6 +319,7 @@ function sentList(items) {
 // ---------- Mein Drucker ----------
 
 const PROBLEMS = {
+  cartridge_missing: "Der letzte Druck ging nicht, vermutlich fehlt die Kartusche oder sie ist leer. Das Foto ist noch da und wird danach gedruckt.",
   paper_empty: "Das Papier ist leer.", cartridge_empty: "Die Kartusche ist leer.", battery_low: "Der Akku ist zu schwach. Steckt das Netzteil?",
   too_hot: "Der Drucker ist zu warm und macht eine Pause.", photo_stuck: "Im Drucker steckt noch ein Foto.",
   printer_unreachable: "Die Druckerbrücke findet den Drucker nicht. Ist er an, und ist kein Handy mit ihm verbunden?",
@@ -340,7 +341,14 @@ function printerView({ printer: p, incoming }) {
   return [
     h("h1", {}, "Mein Drucker"),
     h("div", { class: "status " + status[2] }, h("strong", {}, status[0]), h("p", {}, status[1]),
-      p.holding && h("button", { class: "primary", onclick: reload(() => post("/printer/taken")) }, "Foto ist draußen")),
+      p.holding && h("button", { class: "primary", onclick: reload(() => post("/printer/taken")) }, "Foto ist draußen"),
+      p.blocked && (/cartridge|paper/.test(p.problem)
+        ? h("div", { class: "actions" },
+          h("button", { class: "primary", onclick: reload(() => post("/printer/resolved", { new_cartridge: true })) }, "Neue Kartusche ist drin"),
+          h("button", { onclick: reload(() => post("/printer/resolved")) }, "Alte wieder eingelegt"))
+        : h("button", { class: "primary", onclick: reload(() => post("/printer/resolved")) }, "Ist behoben"))),
+    p.sheets != null && h("p", { class: "facts" }, `${p.sheets} ${p.sheets === 1 ? "Foto" : "Fotos"} seit dem letzten Kartuschenwechsel`),
+    info.battery != null && h("p", { class: "facts" }, `Akku etwa ${info.battery} %`),
     h("h2", {}, "Warteschlange"),
     incoming.length ? h("ul", { class: "list" }, incoming.map((j) => h("li", {},
       h("div", {}, h("strong", {}, "Von " + j.name), h("span", { class: "hint" }, when(j.created))),
@@ -358,6 +366,9 @@ function printerView({ printer: p, incoming }) {
       type: "checkbox", role: "switch", checked: p.hold_after_print,
       onchange: act((e) => post("/printer/settings", { hold_after_print: e.target.checked })),
     }), h("span", {}, "Nach jedem Druck warten, bis ich das Foto herausgenommen habe")),
+    !p.blocked && h("button", { onclick: act(async () => {
+      if (await ask("Hast du eine neue Kartusche eingelegt? Dann zählt die App die Fotos wieder ab null.", "Ja, neu zählen", { danger: false })) { await post("/printer/resolved", { new_cartridge: true }); await refresh(true); }
+    }) }, "Kartusche gewechselt"),
     (info.name || info.temperature != null || p.info.firmware) && h("p", { class: "hint" },
       [info.name, info.temperature != null && `Temperaturwert ${info.temperature}`, p.info.firmware && `Firmware ${p.info.firmware}`].filter(Boolean).join(" · ")),
   ];

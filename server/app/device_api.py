@@ -10,14 +10,17 @@ from . import config, db, queue, security
 
 router = APIRouter(prefix="/api/device/v1")
 
-Problem = Literal["paper_empty", "cartridge_empty", "battery_low", "too_hot", "photo_stuck",
+Problem = Literal["cartridge_missing", "paper_empty", "cartridge_empty", "battery_low", "too_hot", "photo_stuck",
                   "printer_unreachable", "printer_error"]
 
 
 class Printer(BaseModel):
     name: str | None = Field(None, max_length=40)
     temperature: int | None = Field(None, ge=0, le=65535)
-    status_raw: str | None = Field(None, pattern=r"^[0-9a-fA-F]{32}$")
+    battery: int | None = Field(None, ge=0, le=100)
+    jobs_done: int | None = Field(None, ge=0, le=65535)
+    jobs_failed: int | None = Field(None, ge=0, le=65535)
+    status_raw: str | None = Field(None, pattern=r"^([0-9a-fA-F]{2}){1,64}$")
 
 
 class Poll(BaseModel):
@@ -49,7 +52,9 @@ def find_device(con, key):
 
 
 def seen(con, dev, state, problem, **info):
-    merged = json.loads(dev["info"]) | {k: v for k, v in info.items() if v is not None}
+    old = json.loads(dev["info"])
+    merged = old | {k: v for k, v in info.items() if v is not None}
+    merged["printer"] = (old.get("printer") or {}) | (info.get("printer") or {})
     con.execute("UPDATE devices SET last_seen=?, state=?, problem=?, info=? WHERE user_id=?",
                 (queue.now(), state, problem, json.dumps(merged), dev["user_id"]))
 
@@ -71,7 +76,7 @@ def poll(body: Poll, key: str = Depends(device_key)):
         job = queue.claim(con, dev) if body.state == "ready" else None
         return {
             "job": job and {"id": job["id"], "size": job["size"], "sha256": job["sha256"], "copies": 1},
-            "hold": bool(dev["holding"]),
+            "hold": bool(dev["holding"] or dev["blocked"]),
             "poll_after": config.POLL_SECONDS,
         }
 
@@ -114,7 +119,7 @@ def job_status(job_id: str, body: JobStatus, key: str = Depends(device_key)):
         elif job["state"] not in queue.ACTIVE:
             raise HTTPException(409, "Auftrag ist diesem Gerät gerade nicht zugeteilt.")
         elif body.state == "failed":
-            queue.requeue(con, job, config.RETRY_SECONDS)
+            queue.report_failed(con, job, body.problem)
         elif body.state == "sending" and job["state"] == "printing":
             raise HTTPException(409, "Auftrag wird schon gedruckt.")
         else:
@@ -124,8 +129,8 @@ def job_status(job_id: str, body: JobStatus, key: str = Depends(device_key)):
 
 @router.post("/photo-taken")
 def photo_taken(key: str = Depends(device_key)):
-    """Für einen Knopf am ESP32: Foto wurde entnommen, der nächste Druck darf starten."""
+    """Für einen Knopf am ESP32: Foto entnommen oder Problem behoben, der nächste Druck darf starten."""
     with db.tx() as con:
         dev = find_device(con, key)
-        con.execute("UPDATE devices SET holding=0 WHERE user_id=?", (dev["user_id"],))
+        con.execute("UPDATE devices SET holding=0, blocked=NULL WHERE user_id=?", (dev["user_id"],))
     return {"ok": True}

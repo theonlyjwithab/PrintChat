@@ -29,7 +29,9 @@ CREATE TABLE IF NOT EXISTS devices (
   last_seen INTEGER,
   state TEXT,
   problem TEXT,
-  info TEXT NOT NULL DEFAULT '{}'
+  info TEXT NOT NULL DEFAULT '{}',
+  blocked TEXT,
+  cartridge_start INTEGER
 );
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
@@ -68,6 +70,10 @@ def init():
     con = connect()
     con.execute("PRAGMA journal_mode = DELETE")
     con.executescript(SCHEMA)
+    have = {r["name"] for r in con.execute("PRAGMA table_info(devices)")}
+    for column in ("blocked TEXT", "cartridge_start INTEGER"):  # später dazugekommen
+        if column.split()[0] not in have:
+            con.execute(f"ALTER TABLE devices ADD COLUMN {column}")
     con.close()
 
 
