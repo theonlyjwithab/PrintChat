@@ -137,6 +137,16 @@ Ergebnis uebertrage(const Bildquelle& bild, size_t laenge, uint8_t kopien) {
   return Ergebnis::GEDRUCKT;
 }
 
+// 1 und 9 sind an Eljos Drucker gemessen, 6 steht im Referenzprojekt.
+Ergebnis fehler(uint8_t zustand) {
+  switch (zustand) {
+    case 1: return Ergebnis::KARTUSCHE_LEER;
+    case 6: return Ergebnis::AKKU_LEER;
+    case 9: return Ergebnis::FOTO_STECKT;
+    default: return Ergebnis::DRUCKER_FEHLER;
+  }
+}
+
 Ergebnis verfolge() {
   protokoll::Verlauf verlauf;
   Status s, letzter;
@@ -158,7 +168,7 @@ Ergebnis verfolge() {
     }
     switch (verlauf.neu(s)) {
       case protokoll::Verlauf::FERTIG: return Ergebnis::GEDRUCKT;
-      case protokoll::Verlauf::FEHLER: return s.zustand() == 6 ? Ergebnis::AKKU_LEER : Ergebnis::DRUCKER_FEHLER;
+      case protokoll::Verlauf::FEHLER: return fehler(s.zustand());
       case protokoll::Verlauf::LAEUFT: break;
     }
     delay(600);
@@ -193,6 +203,8 @@ const char* text(Ergebnis e) {
     case Ergebnis::BILD_UNGUELTIG: return "Bild ist leer oder zu groß";
     case Ergebnis::SENDEN_ABGEBROCHEN: return "Übertragung abgebrochen";
     case Ergebnis::AKKU_LEER: return "Abbruch, Akku des Druckers zu leer";
+    case Ergebnis::KARTUSCHE_LEER: return "Nicht gedruckt, Kartusche ist leer oder fehlt";
+    case Ergebnis::FOTO_STECKT: return "Nicht gedruckt, das vorige Foto steckt noch im Drucker";
     case Ergebnis::DRUCKER_FEHLER: return "Drucker meldet einen Fehler";
     case Ergebnis::UNKLAR: return "Zeit abgelaufen, Ausgang unklar";
   }

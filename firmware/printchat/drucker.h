@@ -14,6 +14,8 @@ enum class Ergebnis {
   BILD_UNGUELTIG,
   SENDEN_ABGEBROCHEN,
   AKKU_LEER,
+  KARTUSCHE_LEER,      // leer oder nicht eingesetzt
+  FOTO_STECKT,         // das vorige Foto steckt noch im Auswurf
   DRUCKER_FEHLER,      // Drucker meldet einen unbekannten Fehler
   UNKLAR,              // alles gesendet, Ausgang unbekannt: nicht automatisch wiederholen
 };

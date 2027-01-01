@@ -8,7 +8,7 @@
 #include "drucker.h"
 #include "testbild.h"
 
-static const char VERSION[] = "0.1.0";
+static const char VERSION[] = "0.1.1";
 
 static void ende(bool ok) { Serial.println(ok ? "ENDE ok" : "ENDE fehler"); }
 

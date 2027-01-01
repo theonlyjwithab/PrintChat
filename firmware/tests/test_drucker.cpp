@@ -83,7 +83,13 @@ int main(int argc, char** argv) {
   neu({st(1, 5, 14, 20, 0, 1), st(0, 0, 6, 20, 0, 1)});
   pruefe(drucke() == E::AKKU_LEER, "Akku leer");
 
-  neu({st(1, 5, 14, 20, 0, 1), st(0, 0, 9, 20, 0, 1)});
+  neu({st(1, 5, 14, 20, 0, 1), st(1, 7, 1, 20, 0, 1), st(0, 7, 1, 20, 0, 1)});
+  pruefe(drucke() == E::KARTUSCHE_LEER, "Kartusche leer: Phase 7 gilt nicht als gedruckt");
+
+  neu({st(0, 7, 1, 20, 0, 1), st(1, 5, 14, 20, 0, 1), st(0, 7, 9, 20, 0, 1)});
+  pruefe(drucke() == E::FOTO_STECKT, "Foto steckt, alter Fehlerwert davor stört nicht");
+
+  neu({st(1, 5, 14, 20, 0, 1), st(0, 0, 5, 20, 0, 1)});
   pruefe(drucke() == E::DRUCKER_FEHLER, "unbekannter Fehler");
 
   neu({st(0, 0, 0, 20, 1, 1)});

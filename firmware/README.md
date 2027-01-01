@@ -20,6 +20,8 @@ Jeder Lauf wird im Ordner `protokolle` mitgeschrieben.
 - **Kein ESP32 gefunden:** Zuerst ein anderes Kabel probieren, viele können nur laden. Steht das Board im Geräte-Manager unter „Andere Geräte“, fehlt der Treiber. Heißt es dort CP210x, gibt es ihn bei [Silicon Labs](https://www.silabs.com/developer-tools/usb-to-uart-bridge-vcp-drivers), bei CH340 oder CH9102 bei [WCH](https://www.wch-ic.com/).
 - **Flashen scheitert bei „Connecting …“:** Board ab- und wieder anstecken und noch einmal versuchen.
 - **Drucker nicht gefunden:** Ist er an? Ist noch ein Handy oder der Laptop mit ihm verbunden?
+- **Foto steckt noch:** Foto herausnehmen und noch einmal drucken.
+- **Kartusche leer oder fehlt:** Kartusche wechseln bzw. einsetzen und noch einmal drucken.
 - **Übertragung abgebrochen oder Ausgang unklar:** Drucker aus- und einschalten, dann noch einmal.
 
 ## Aufbau
