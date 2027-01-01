@@ -33,6 +33,7 @@ Jeder Lauf wird im Ordner `protokolle` mitgeschrieben.
 | `printchat/printchat.ino` | Befehle über USB: `info`, `status`, `drucken` |
 | `printchat/partitions.csv` | Zwei App-Plätze für Updates übers WLAN und 256 KB Bildpuffer |
 | `fertig/` | Gebaute Firmware, die `STARTEN.bat` aufspielt |
+| `docs/FERNUPDATE.md` | Plan für Updates aus der Ferne |
 | `tests/testen.sh` | Druckerlogik am PC prüfen, braucht nur g++ |
 
 `drucker::drucke()` holt das Bild stückweise über eine Funktion. Das Testbild kommt aus dem Programmspeicher, später kommt es aus dem Bildpuffer. Ergebnis `UNKLAR` darf nie automatisch wiederholt werden, sonst wird doppelt gedruckt.
