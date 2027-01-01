@@ -7,7 +7,7 @@
 """
 import time
 
-from . import config
+from . import config, push
 
 FINAL = ("printed", "cancelled")
 ACTIVE = ("sending", "printing")
@@ -30,12 +30,16 @@ def set_state(con, job_id, state, not_before=0):
 def requeue(con, job, delay=0):
     if job["attempts"] >= config.MAX_ATTEMPTS:
         set_state(con, job["id"], "failed")
+        push.notify(con, job["recipient_id"], "failed")
     else:
         set_state(con, job["id"], "queued", now() + delay)
 
 
 def report_failed(con, job, problem):
     if problem in NEEDS_OWNER:
+        # Nur beim ersten Mal melden, nicht bei jedem neuen Versuch.
+        if not con.execute("SELECT 1 FROM devices WHERE user_id=? AND blocked=?", (job["recipient_id"], problem)).fetchone():
+            push.notify(con, job["recipient_id"], "photo_stuck" if problem == "photo_stuck" else "cartridge")
         con.execute("UPDATE jobs SET attempts=attempts-1 WHERE id=?", (job["id"],))
         con.execute("UPDATE devices SET blocked=?, retry_at=? WHERE user_id=?",
                     (problem, now() + config.STUCK_RETRY_SECONDS if problem == "photo_stuck" else None, job["recipient_id"]))
@@ -48,13 +52,18 @@ def paused(device) -> bool:
     return bool(device["blocked"]) and (device["retry_at"] is None or device["retry_at"] > now())
 
 
+def mark_unclear(con, job):
+    set_state(con, job["id"], "unclear")
+    push.notify(con, job["recipient_id"], "unclear")
+
+
 def expire_leases(con):
     limit = now() - config.LEASE_SECONDS
     for job in con.execute("SELECT * FROM jobs WHERE state IN ('sending','printing') AND updated<?", (limit,)).fetchall():
         if job["state"] == "sending":
             requeue(con, job)
         else:
-            set_state(con, job["id"], "unclear")
+            mark_unclear(con, job)
 
 
 def claim(con, device):
@@ -64,7 +73,7 @@ def claim(con, device):
     for job in active:
         # Ein bereites Gerät hat keinen laufenden Auftrag: Es wurde zwischendurch neu gestartet.
         if job["state"] == "printing":
-            set_state(con, job["id"], "unclear")
+            mark_unclear(con, job)
         else:
             requeue(con, job)
     if paused(device):
@@ -76,7 +85,13 @@ def claim(con, device):
     return job
 
 
-def mark_printed(con, job):
+def mark_printed(con, job, confirmed=False):
+    """`confirmed`: Der Empfänger hat es selbst in der App bestätigt und braucht keine Nachricht."""
+    name = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM users")}
+    own = job["sender_id"] == job["recipient_id"]
+    push.notify(con, job["sender_id"], "printed", "dich" if own else name[job["recipient_id"]])
+    if not own and not confirmed:
+        push.notify(con, job["recipient_id"], "received", name[job["sender_id"]])
     set_state(con, job["id"], "printed")
     con.execute("UPDATE devices SET blocked=NULL, retry_at=NULL, problem=NULL WHERE user_id=?", (job["recipient_id"],))
 

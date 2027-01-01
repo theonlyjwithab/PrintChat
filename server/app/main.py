@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import secrets
+import threading
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -18,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StringConstraints
 from typing_extensions import Annotated
 
-from . import config, db, device_api, imaging, queue, security
+from . import config, db, device_api, imaging, push, queue, security
 
 log = logging.getLogger("uvicorn.error")
 STATIC = Path(__file__).parent / "static"
@@ -65,7 +66,11 @@ async def lifespan(app):
     if not ready:
         log.warning("Noch kein Admin eingerichtet. Diesen Link öffnen und Passwort setzen:\n\n    %s\n", admin_invite())
     task = asyncio.create_task(janitor())
+    stop = threading.Event()
+    threading.Thread(target=push.worker, args=(stop,), daemon=True).start()
     yield
+    stop.set()
+    db.changed.set()
     task.cancel()
 
 
@@ -356,7 +361,7 @@ def job_action(job_id: str, action: Literal["cancel", "retry", "confirm"], user=
         elif job["state"] not in ("failed", "unclear"):
             raise HTTPException(409, "Das hat sich schon erledigt.")
         elif action == "confirm":
-            queue.set_state(con, job_id, "printed")
+            queue.mark_printed(con, job, confirmed=True)
         else:
             con.execute("UPDATE jobs SET attempts=0 WHERE id=?", (job_id,))
             queue.set_state(con, job_id, "queued")
@@ -382,6 +387,62 @@ def printer_resolved(body: Resolved, user=Depends(current_user)):
 def printer_clear(user=Depends(current_user)):
     with db.tx() as con:
         return {"removed": queue.clear(con, user["id"])}
+
+
+# ---------- Benachrichtigungen ----------
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(pattern=r"^[A-Za-z0-9_-]{87}=?$")
+    auth: str = Field(pattern=r"^[A-Za-z0-9_-]{22}(==)?$")
+
+
+class PushSub(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    keys: PushKeys
+    welcome: bool = False
+
+
+class PushPrefs(BaseModel):
+    printed: bool
+    received: bool
+    printer: bool
+
+
+@app.get("/api/push")
+def push_info(user=Depends(current_user)):
+    return {"key": push.public_key(), "printed": bool(user["notify_printed"]), "received": bool(user["notify_received"]),
+             "printer": bool(user["notify_printer"])}
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(body: PushSub, request: Request, user=Depends(current_user)):
+    if not push.allowed(body.endpoint):
+        raise HTTPException(422, "Dieser Browser nutzt einen unbekannten Push-Dienst.")
+    session = security.token_hash(request.cookies[COOKIE])
+    with db.tx() as con:
+        # Gehört zur Anmeldung: Abmelden oder neues Passwort beendet auch die Benachrichtigungen.
+        con.execute("INSERT INTO push_subs VALUES (?,?,?,?,?) ON CONFLICT (endpoint) DO UPDATE SET p256dh=excluded.p256dh, "
+                    "auth=excluded.auth, user_id=excluded.user_id, session_hash=excluded.session_hash",
+                    (body.endpoint, body.keys.p256dh, body.keys.auth, user["id"], session))
+        con.execute("DELETE FROM push_subs WHERE session_hash=? AND endpoint<>?", (session, body.endpoint))
+        if body.welcome:
+            push.notify(con, user["id"], "welcome", session=session)
+    return {"ok": True}
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(request: Request, user=Depends(current_user)):
+    with db.tx() as con:
+        con.execute("DELETE FROM push_subs WHERE session_hash=?", (security.token_hash(request.cookies[COOKIE]),))
+    return {"ok": True}
+
+
+@app.post("/api/push/prefs")
+def push_prefs(body: PushPrefs, user=Depends(current_user)):
+    with db.tx() as con:
+        con.execute("UPDATE users SET notify_printed=?, notify_received=?, notify_printer=? WHERE id=?",
+                    (body.printed, body.received, body.printer, user["id"]))
+    return {"ok": True}
 
 
 # ---------- Admin ----------

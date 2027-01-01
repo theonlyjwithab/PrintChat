@@ -122,6 +122,8 @@ def job_status(job_id: str, body: JobStatus, key: str = Depends(device_key)):
             queue.report_failed(con, job, body.problem)
         elif body.state == "sending" and job["state"] == "printing":
             raise HTTPException(409, "Auftrag wird schon gedruckt.")
+        elif body.state == "unclear":
+            queue.mark_unclear(con, job)
         else:
             queue.set_state(con, job_id, body.state)
     return {"ok": True}

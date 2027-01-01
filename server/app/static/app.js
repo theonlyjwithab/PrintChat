@@ -1,4 +1,5 @@
 import { COLORS, Editor, FONTS, loadPhoto } from "/static/editor.js";
+import { disablePush, enablePush, pushState, syncPush, testPush } from "/static/push.js";
 
 // ---------- Kleine Helfer ----------
 
@@ -284,13 +285,16 @@ async function showAddress() {
     h("div", { class: "stamps" }, stamps), go));
 }
 
-function showSent(names) {
+async function showSent(names) {
+  const offer = h("div", { class: "offer" });
+  const fill = async () => offer.replaceChildren(...[state.push && await pushState() === "off" && await pushOffer(fill)].filter(Boolean));
+  await fill().catch(() => {});
   const list = new Intl.ListFormat("de").format(names);
   show(h("section", { class: "sent" },
     h("div", { class: "postmark", "aria-hidden": "true" }, h("span", {}, new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }))),
     h("h1", {}, `Unterwegs zu ${list}`),
     h("p", { class: "lead" }, "Gedruckt wird, sobald der Drucker bereit ist. Danach löscht der Server das Bild."),
-    h("button", { class: "primary big", onclick: () => go("post") }, "Status ansehen"),
+    h("button", { class: "primary big", onclick: () => go("post") }, "Status ansehen"), offer,
     h("button", { class: "quiet", onclick: () => go("send") }, "Noch ein Foto schicken")));
 }
 
@@ -426,6 +430,47 @@ async function showPeople() {
   show(h("section", {}, h("h1", {}, "Freunde"), h("ul", { class: "list" }, users.map(row)), h("h2", {}, "Jemanden einladen"), form));
 }
 
+// ---------- Benachrichtigungen ----------
+
+const savePush = (sub) => post("/push/subscribe", sub);
+
+/** Knopf oder Hinweis, je nachdem was auf diesem Handy möglich ist. `done` läuft nach dem Einschalten. */
+async function pushOffer(done) {
+  const s = await pushState();
+  if (s === "off") {
+    return h("button", { onclick: act(async () => { await enablePush(state.push.key, savePush); toast("Benachrichtigungen sind an"); done(); }) },
+      "Benachrichtigungen einschalten");
+  }
+  const text = {
+    install: "Für Benachrichtigungen brauchst du PrintChat als App: in Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“. Öffne PrintChat danach von dort.",
+    denied: "Benachrichtigungen sind für PrintChat blockiert. Du kannst sie in den Einstellungen deines Handys oder Browsers wieder erlauben.",
+    https: "Benachrichtigungen gehen erst, wenn der Server über https:// erreichbar ist.",
+    unsupported: "Dieser Browser kann keine Benachrichtigungen empfangen.",
+  }[s];
+  return text ? h("p", { class: "hint" }, text) : null;
+}
+
+async function notifications() {
+  state.push = await api("/push");
+  const box = h("section", { class: "notify" });
+  const draw = async () => {
+    const on = await pushState() === "on", offer = await pushOffer(draw);
+    const save = act(() => post("/push/prefs", { printed: state.push.printed, received: state.push.received, printer: state.push.printer }));
+    const choice = (key, label) => h("label", { class: "switch" }, h("input", {
+      type: "checkbox", role: "switch", checked: state.push[key], onchange: (e) => { state.push[key] = e.target.checked; save(e); },
+    }), h("span", {}, label));
+    box.replaceChildren(h("h2", {}, "Benachrichtigungen"), ...(on ? [
+      choice("printed", "Wenn ein Foto von mir gedruckt ist"),
+      choice("received", "Wenn ein Foto für mich gedruckt ist"),
+      choice("printer", "Wenn mein Drucker Hilfe braucht"),
+      h("div", { class: "actions" }, h("button", { onclick: act(() => testPush(state.push.key, savePush)) }, "Testnachricht schicken"),
+      h("button", { class: "quiet", onclick: act(async () => { await disablePush(); await post("/push/unsubscribe"); await draw(); }) }, "Auf diesem Gerät ausschalten")),
+    ] : [offer]));
+  };
+  await draw();
+  return box;
+}
+
 // ---------- Konto ----------
 
 function account() {
@@ -434,14 +479,14 @@ function account() {
       onsubmit: async (e) => {
         e.preventDefault();
         const f = e.target;
-        try { await post("/password", Object.fromEntries(new FormData(f))); f.reset(); toast("Passwort geändert"); }
+        try { await post("/password", Object.fromEntries(new FormData(f))); f.reset(); toast("Passwort geändert"); await syncPush(state.push.key, savePush); }
         catch (x) { toast(x.message); }
       },
     },
     field("Bisheriges Passwort", { name: "old", type: "password", required: true, autocomplete: "current-password" }),
     field("Neues Passwort, mindestens 8 Zeichen", { name: "new", type: "password", required: true, minLength: 8, autocomplete: "new-password" }),
     h("button", {}, "Passwort ändern")),
-    h("button", { class: "quiet", onclick: act(async () => { await post("/logout"); state.me = null; state.editor = null; state.chosen.clear(); showLogin(); }) }, "Abmelden"));
+    h("button", { class: "quiet", onclick: act(async () => { await post("/logout"); await disablePush().catch(() => {}); state.me = null; state.editor = null; state.chosen.clear(); showLogin(); }) }, "Abmelden"));
 }
 
 // ---------- Navigation ----------
@@ -455,13 +500,13 @@ async function refresh(force) {
   const data = await api("/overview");
   const json = tab + JSON.stringify(data);
   if (state.tab !== tab || (json === last && !force)) return;
-  const first = !last.startsWith(tab);
+  const first = !view.querySelector("#live[data-tab=" + tab + "]");
   last = json;
   const body = tab === "post" ? [h("h1", {}, "Unterwegs"), sentList(data.sent)] : printerView(data);
   const open = view.querySelector("#live");
   // Nur den Statusteil austauschen, damit ein offenes Passwortfeld nicht verschwindet.
   if (open && !first) open.replaceChildren(...body.flat().filter(Boolean));
-  else show(h("section", {}, h("div", { id: "live" }, body), account()));
+  else show(h("section", {}, h("div", { id: "live", "data-tab": tab }, body), await notifications(), account()));
 }
 
 function go(tab) {
@@ -476,18 +521,23 @@ function go(tab) {
   (tab === "people" ? showPeople() : refresh(true)).catch((e) => toast(e.message));
 }
 
+const PAGES = { "#status": "post", "#drucker": "printer" };
+
 async function start() {
+  const page = location.hash;
   history.replaceState(null, "", "/");
   try { state.me = await api("/me"); } catch (e) {
     showLogin();
     if (e.status !== 401) toast(e.message);
     return;
   }
-  go("send");
+  api("/push").then((p) => { state.push = p; return syncPush(p.key, savePush); }).catch(() => {});
+  go(PAGES[page] || "send");
 }
 
 document.addEventListener("visibilitychange", () => { if (!document.hidden && state.me) refresh().catch(() => {}); });
 window.addEventListener("hashchange", boot);
+navigator.serviceWorker?.addEventListener("message", (e) => { if (state.me && PAGES["#" + e.data.page]) go(PAGES["#" + e.data.page]); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function boot() {

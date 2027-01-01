@@ -25,6 +25,24 @@ python3 tools/sim_geraet.py http://raspberrypi.local:8080 GERÄTESCHLÜSSEL --sp
 
 Das Skript verhält sich wie ein ESP32 und legt die „Ausdrucke“ als JPEG im Ordner ab.
 
+## HTTPS auf dem Raspberry Pi, für Benachrichtigungen
+
+Push-Nachrichten, das Installieren als App und der Offline-Start brauchen HTTPS. Am einfachsten geht das mit [Tailscale Funnel](https://tailscale.com/docs/features/tailscale-funnel): eine feste `https://`-Adresse ohne eigene Domain und ohne Freigabe am Router. Freunde und ihre ESP32 brauchen dafür selbst kein Tailscale.
+
+1. Auf dem Pi [Tailscale installieren](https://tailscale.com/docs/install/linux), dann `sudo tailscale up`.
+2. `sudo tailscale funnel --bg 8080`. Beim ersten Mal zeigt der Befehl einen Link, unter dem man HTTPS und Funnel freischaltet. Danach steht dort die Adresse, etwa `https://raspberrypi.beispiel.ts.net`.
+3. In `.env` eintragen: `PUBLIC_URL=https://raspberrypi.beispiel.ts.net` und `APP_BIND=127.0.0.1`, dann `docker compose up -d`.
+
+Die App ist damit öffentlich erreichbar, hinein kommt man nur mit Konto. Wieder abschalten: `sudo tailscale funnel reset`.
+
+Läuft auf dem Pi schon ein Reverse Proxy mit Zertifikat (etwa Caddy mit DuckDNS), reicht dort ein weiterer Eintrag auf `127.0.0.1:8080`. Die App ist dann nur dort erreichbar, wo dieser Proxy es ist.
+
+## Benachrichtigungen
+
+Jeder schaltet sie auf seinem Handy unter **Status** oder **Drucker** ein und wählt aus, was er wissen will: eigenes Foto gedruckt, Foto für mich gedruckt, Drucker braucht Hilfe. Auf dem iPhone (ab iOS 16.4) geht das nur, wenn PrintChat über „Teilen“ und „Zum Home-Bildschirm“ installiert ist. Abmelden beendet die Nachrichten auf diesem Gerät.
+
+Der Schlüssel dafür entsteht beim ersten Start in `/data/vapid.pem`. Geht er verloren, muss jeder die App einmal neu öffnen. Ändert sich die Adresse des Servers, müssen alle die Benachrichtigungen dort neu einschalten.
+
 ## Umzug ins Internet
 
 In `.env` die Internet-Variante aus `.env.example` eintragen (`DOMAIN` muss auf den Server zeigen, Ports 80 und 443 offen), dann:
@@ -33,7 +51,7 @@ In `.env` die Internet-Variante aus `.env.example` eintragen (`DOMAIN` muss auf 
 docker compose --profile internet up -d --build
 ```
 
-Caddy holt das HTTPS-Zertifikat automatisch. Im Heimnetz ohne HTTPS funktioniert die App im Browser vollständig, lässt sich aber nicht überall richtig installieren und hat keinen Offline-Start.
+Caddy holt das HTTPS-Zertifikat automatisch. Ohne HTTPS läuft die App im Browser, aber ohne Benachrichtigungen und ohne Offline-Start.
 
 ## Farbkorrektur
 
@@ -50,6 +68,7 @@ Sie gilt ab dem nächsten Foto. Zum Abschalten die Datei löschen.
 - Das Handy verkleinert das Foto vor dem Hochladen, Standort und andere Metadaten fallen dabei weg.
 - Das hochgeladene Foto wird nur im Arbeitsspeicher verarbeitet. Gespeichert wird allein das fertige Druckbild, und zwar verschlüsselt. Öffnen kann es der Server nur, während der ESP32 des Empfängers sich mit seinem Schlüssel meldet. Eine gestohlene Datenbank enthält also keine lesbaren Bilder. Wer den laufenden Server übernimmt, könnte neue Bilder dagegen mitlesen.
 - Meldet der ESP32 „gedruckt“, wird das Bild sofort gelöscht, ebenso beim Zurückziehen oder Leeren der Warteschlange.
+- Benachrichtigungen enthalten nur kurzen Text mit Namen, nie ein Bild. Sie gehen verschlüsselt über den Push-Dienst des Browsers (Google, Apple, Mozilla oder Microsoft). Der sieht, wann etwas kommt, aber nicht was.
 - Wer wem wann etwas geschickt hat, bleibt 14 Tage für die Statusanzeige, ohne Bild und Text.
 
 ## Entwicklung

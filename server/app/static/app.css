@@ -169,3 +169,7 @@ summary { padding: .5rem 0; font-weight: 600; color: var(--blue); }
 }
 #toast.show { opacity: 1; translate: -50% 0; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.switch { display: flex; gap: .75rem; align-items: center; margin-bottom: 1rem; cursor: pointer; }
+.switch input { flex: none; width: 1.5rem; height: 1.5rem; accent-color: var(--ink); }
+.offer:empty { display: none; }
+.offer button { width: 100%; }
