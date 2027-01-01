@@ -4,7 +4,7 @@ Noch nicht gebaut. Reihenfolge: WLAN-Einrichtung (Schritt 3), Serveranbindung (S
 
 ## Ablauf
 
-1. Der ESP32 meldet beim Abfragen wie bisher seine Version. Hat der Admin für dieses Gerät eine neuere freigegeben und steht kein Druck an, nennt der Server sie in der Antwort.
+1. Der ESP32 meldet beim Abfragen wie bisher seine Version. Hat der Admin für dieses Gerät eine neuere freigegeben, nennt der Server sie in der Antwort. Das Update kommt vor wartenden Fotos, damit auch ein Gerät repariert wird, das gerade nicht druckt. Die Fotos bleiben in der Warteschlange.
 2. Der ESP32 prüft zuerst die Signatur, dann lädt er die Datei in den freien App-Platz. Die laufende Version bleibt unberührt.
 3. Stimmen Größe und SHA-256, startet er die neue Version auf Probe.
 4. Erst nach einer angemeldeten, erfolgreichen Abfrage beim Server gilt sie als gut. Stürzt sie vorher ab oder erreicht sie den Server 10 Minuten lang nicht, startet wieder die alte.
@@ -15,7 +15,7 @@ Noch nicht gebaut. Reihenfolge: WLAN-Einrichtung (Schritt 3), Serveranbindung (S
 - Signiert wird ein kurzer Text aus Kennung, Versionsnummer, Größe und SHA-256 (ECDSA P-256). Die Nummer ist ganzzahlig und muss größer sein als die laufende, damit niemand eine alte, unsichere Version unterschieben kann.
 - Der öffentliche Schlüssel steckt in der Firmware.
 - Der private Schlüssel entsteht auf Eljos Laptop, mit Passwort, und bleibt dort. Er kommt weder ins Repository noch auf den Server. **Geht er verloren, sind keine Fernupdates mehr möglich**, deshalb gehört eine Kopie an einen zweiten Ort.
-- Signiert und hochgeladen wird vom Laptop aus.
+- Signiert und hochgeladen wird vom Laptop aus. Die Versionsnummer steht genau einmal als `PRINTCHAT-BUILD:12;` in der Firmware, das Signierwerkzeug liest sie dort aus.
 
 ## Was der Rückfall kann und was nicht
 
