@@ -77,19 +77,25 @@ def test_color_cube(tmp_path, monkeypatch):
     assert px[2] > 230 and px[0] < 20
 
 
-def test_hold_until_photo_taken(w):
+def test_stuck_photo_retries_by_itself(w):
     w.send(); w.send(ref="ref-00002")
-    job = w.poll()["job"]
-    w.report(job, "printed")
-    p = w.poll()
-    assert p["job"] is None and p["hold"] is True
-    assert w.users["Jana"].get("/api/overview").json()["printer"]["holding"]
-    w.users["Jana"].post("/api/printer/taken")
-    second = w.poll()["job"]
-    assert second and second["id"] != job["id"]
-    w.users["Jana"].post("/api/printer/settings", json={"hold_after_print": False})
-    w.report(second, "printed")
-    assert w.poll()["hold"] is False
+    first = w.poll()["job"]
+    w.report(first, "printed")
+    job = w.poll()["job"]  # ohne Bestätigung geht es gleich weiter
+    for _ in range(config.MAX_ATTEMPTS + 1):
+        w.report(job, "printing")
+        assert w.report(job, "failed", problem="photo_stuck").status_code == 200
+        p = w.poll()
+        assert p["job"] is None and p["hold"] is True
+        assert w.users["Jana"].get("/api/overview").json()["printer"]["problem"] == "photo_stuck"
+        assert w.sent()[0]["state"] == "queued" and "stuck" not in w.users["Tom"].get("/api/overview").text
+        assert 170 <= w.sql("SELECT retry_at FROM devices")[0][0] - w.sql("SELECT last_seen FROM devices")[0][0] <= 180
+        w.sql("UPDATE devices SET retry_at=retry_at-1000")
+        again = w.poll()["job"]
+        assert again["id"] == job["id"]
+    w.report(again, "printed")
+    assert w.users["Jana"].get("/api/overview").json()["printer"]["problem"] is None
+    assert w.sql("SELECT count(*) FROM images") == [(0,)]
 
 
 def test_waits_while_printer_not_ready_and_hides_problem_from_sender(w):
@@ -252,7 +258,7 @@ def test_old_database_gets_new_columns(tmp_path, monkeypatch):
     from app import db
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     con = sqlite3.connect(tmp_path / "printchat.db")
-    con.executescript(db.SCHEMA.replace(",\n  blocked TEXT,\n  cartridge_start INTEGER", "")); con.close()
+    con.executescript(db.SCHEMA.replace(",\n  blocked TEXT,\n  retry_at INTEGER,\n  cartridge_start INTEGER", "")); con.close()
     db.init(); db.init()
     with db.read() as con:
-        con.execute("SELECT blocked, cartridge_start FROM devices")
+        con.execute("SELECT blocked, retry_at, cartridge_start FROM devices")

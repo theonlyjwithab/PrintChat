@@ -47,7 +47,7 @@ Antwort:
 ```
 
 - `job` ist `null`, wenn nichts ansteht.
-- `hold: true`: Der Server wartet, bis das letzte Foto entnommen oder ein Problem behoben wurde. Einfach weiter pollen.
+- `hold: true`: Die Warteschlange pausiert wegen eines Druckerproblems (siehe Problem-Codes). Einfach weiter pollen.
 - **`ready` heißt auch: kein Auftrag läuft.** Meldet das Gerät während eines Auftrags `ready`, nimmt der Server an, dass es neu gestartet ist. War die Übertragung noch nicht fertig (`sending`), kommt der Auftrag noch einmal. War der Druck schon gemeldet (`printing`), fragt die App den Besitzer, ob das Foto da ist, damit nichts doppelt gedruckt wird.
 
 ## `GET /jobs/{id}/image`
@@ -87,23 +87,25 @@ Gemessen an einem P210R, Firmware von 2026-03-19:
 | Byte `[3]` | Bedeutung | Melden |
 | --- | --- | --- |
 | `14` | heizt auf, busy ist 1 | kein Fehler, weiter `printing` |
-| `1`, busy 0, 0 gedruckt | Druckversuch ohne Kartusche, nach etwa 33 s. Ob eine leere Kartusche dasselbe meldet, ist offen. | `failed` mit `cartridge_missing` |
+| `1` | Kartusche leer oder nicht eingelegt, Abbruch nach etwa 33 s ab Sendebeginn | `failed` mit `cartridge_missing` |
+| `9` | das vorige Foto steckt noch, Abbruch nach etwa 9 s ab Sendebeginn, nichts gedruckt | `failed` mit `photo_stuck` |
 | `6` | Akku leer (laut Referenzskript) | `failed` mit `battery_low` |
 | anderer Wert, busy 0, nicht gedruckt | unbekannt | `unclear` mit `printer_error` |
 
-Nach Fehler 1 druckt der Drucker ohne Neustart weiter. Das Gerät darf also gleich wieder `ready` melden.
-
-## `POST /photo-taken`
-
-Optional, für einen Taster am ESP32: „Foto ist entnommen“. Hebt `hold` auf, auch nach einem behobenen Problem, wie der Knopf in der App. Kein Body nötig.
+Die Fehlercodes 1 und 9 erscheinen schon, während busy noch 1 ist. Erst melden, wenn busy auf 0 fällt. Danach druckt der Drucker ohne Neustart weiter, sobald das Problem behoben ist. Das Gerät meldet also gleich wieder `ready`, und den Zeitpunkt des nächsten Versuchs bestimmt der Server.
 
 ## Problem-Codes
 
 `cartridge_missing`, `cartridge_empty`, `paper_empty`, `photo_stuck`, `battery_low`, `too_hot`, `printer_unreachable`, `printer_error`
 
-Kommt einer der ersten vier mit `failed`, hält der Server die Warteschlange an und warnt den Besitzer, bis er das Problem in der App als behoben bestätigt. Der Fehlversuch zählt nicht, das Bild bleibt erhalten. Grund: Im Ruhezustand erkennt der Drucker weder eine fehlende Kartusche noch ein steckendes Foto.
+Im Ruhezustand erkennt der Drucker weder eine leere oder fehlende Kartusche noch ein steckendes Foto. Kommt einer der ersten vier Codes mit `failed`, merkt sich der Server die Warnung deshalb bis zum nächsten gelungenen Druck. Auftrag und Bild bleiben erhalten, der Fehlversuch zählt nicht, und die ganze Warteschlange pausiert:
 
-Diese Hinweise sieht nur der Druckerbesitzer, nicht der Absender.
+| Code | Anzeige beim Besitzer | Nächster Versuch |
+| --- | --- | --- |
+| `photo_stuck` | „Bitte Foto entnehmen“ | von selbst nach 3 Minuten, beliebig oft. Der Besitzer kann ihn vorziehen. |
+| `cartridge_missing`, `cartridge_empty`, `paper_empty` | „Kartusche leer oder nicht eingelegt“ bzw. passend zum Code | sobald der Besitzer die Kartusche in der App bestätigt |
+
+Der ESP32 braucht dafür keine eigene Wiederholung: Er pollt weiter mit `ready` und bekommt den Auftrag wieder, wenn es so weit ist.
 
 ## Fehlercodes
 

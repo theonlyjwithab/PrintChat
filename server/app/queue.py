@@ -11,8 +11,9 @@ from . import config
 
 FINAL = ("printed", "cancelled")
 ACTIVE = ("sending", "printing")
-# Hier hilft kein neuer Versuch, sondern nur der Besitzer. Im Ruhezustand erkennt der Drucker
-# diese Probleme nicht, deshalb merkt sich der Server sie, bis der Besitzer sie bestätigt.
+# Hier hilft nur der Besitzer. Im Ruhezustand erkennt der Drucker diese Probleme nicht, deshalb
+# merkt sich der Server die Warnung. Ein steckendes Foto probiert er von selbst wieder, bei der
+# Kartusche wartet er auf die Bestätigung in der App.
 NEEDS_OWNER = ("cartridge_missing", "cartridge_empty", "paper_empty", "photo_stuck")
 
 
@@ -36,10 +37,15 @@ def requeue(con, job, delay=0):
 def report_failed(con, job, problem):
     if problem in NEEDS_OWNER:
         con.execute("UPDATE jobs SET attempts=attempts-1 WHERE id=?", (job["id"],))
-        con.execute("UPDATE devices SET blocked=? WHERE user_id=?", (problem, job["recipient_id"]))
+        con.execute("UPDATE devices SET blocked=?, retry_at=? WHERE user_id=?",
+                    (problem, now() + config.STUCK_RETRY_SECONDS if problem == "photo_stuck" else None, job["recipient_id"]))
         set_state(con, job["id"], "queued")
     else:
         requeue(con, job, config.RETRY_SECONDS)
+
+
+def paused(device) -> bool:
+    return bool(device["blocked"]) and (device["retry_at"] is None or device["retry_at"] > now())
 
 
 def expire_leases(con):
@@ -61,7 +67,7 @@ def claim(con, device):
             set_state(con, job["id"], "unclear")
         else:
             requeue(con, job)
-    if device["holding"] or device["blocked"]:
+    if paused(device):
         return None
     job = con.execute("SELECT * FROM jobs WHERE recipient_id=? AND state='queued' AND not_before<=? "
                       "ORDER BY created, rowid LIMIT 1", (device["user_id"], now())).fetchone()
@@ -72,8 +78,7 @@ def claim(con, device):
 
 def mark_printed(con, job):
     set_state(con, job["id"], "printed")
-    con.execute("UPDATE devices SET blocked=NULL WHERE user_id=?", (job["recipient_id"],))
-    con.execute("UPDATE devices SET holding=1, problem=NULL WHERE user_id=? AND hold_after_print=1", (job["recipient_id"],))
+    con.execute("UPDATE devices SET blocked=NULL, retry_at=NULL, problem=NULL WHERE user_id=?", (job["recipient_id"],))
 
 
 def clear(con, user_id) -> int:

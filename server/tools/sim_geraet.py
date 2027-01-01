@@ -65,7 +65,7 @@ while True:
         if r["job"]:
             run(r["job"]); wait = 0
         elif r["hold"]:
-            print("Server hält die Warteschlange an, bis der Besitzer in der App bestätigt")
+            print("Warteschlange pausiert wegen eines Druckerproblems")
     except urllib.error.HTTPError as e:
         print("Server:", e.code, e.read().decode())
         if e.code == 401:

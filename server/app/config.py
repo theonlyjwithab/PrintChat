@@ -22,3 +22,5 @@ ONLINE_SECONDS = 90
 LEASE_SECONDS = 300
 MAX_ATTEMPTS = 5
 RETRY_SECONDS = 60
+# Steckt noch ein Foto, bricht der Drucker ohne Blattverlust ab. So lange bis zum nächsten Versuch.
+STUCK_RETRY_SECONDS = 180

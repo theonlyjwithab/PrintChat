@@ -24,13 +24,12 @@ CREATE TABLE IF NOT EXISTS devices (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   key_hash TEXT NOT NULL UNIQUE,
   public_key BLOB NOT NULL,
-  hold_after_print INTEGER NOT NULL DEFAULT 1,
-  holding INTEGER NOT NULL DEFAULT 0,
   last_seen INTEGER,
   state TEXT,
   problem TEXT,
   info TEXT NOT NULL DEFAULT '{}',
   blocked TEXT,
+  retry_at INTEGER,
   cartridge_start INTEGER
 );
 CREATE TABLE IF NOT EXISTS jobs (
@@ -71,7 +70,7 @@ def init():
     con.execute("PRAGMA journal_mode = DELETE")
     con.executescript(SCHEMA)
     have = {r["name"] for r in con.execute("PRAGMA table_info(devices)")}
-    for column in ("blocked TEXT", "cartridge_start INTEGER"):  # später dazugekommen
+    for column in ("blocked TEXT", "retry_at INTEGER", "cartridge_start INTEGER"):  # später dazugekommen
         if column.split()[0] not in have:
             con.execute(f"ALTER TABLE devices ADD COLUMN {column}")
     con.close()

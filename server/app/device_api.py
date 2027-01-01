@@ -76,7 +76,7 @@ def poll(body: Poll, key: str = Depends(device_key)):
         job = queue.claim(con, dev) if body.state == "ready" else None
         return {
             "job": job and {"id": job["id"], "size": job["size"], "sha256": job["sha256"], "copies": 1},
-            "hold": bool(dev["holding"] or dev["blocked"]),
+            "hold": queue.paused(dev),
             "poll_after": config.POLL_SECONDS,
         }
 
@@ -124,13 +124,4 @@ def job_status(job_id: str, body: JobStatus, key: str = Depends(device_key)):
             raise HTTPException(409, "Auftrag wird schon gedruckt.")
         else:
             queue.set_state(con, job_id, body.state)
-    return {"ok": True}
-
-
-@router.post("/photo-taken")
-def photo_taken(key: str = Depends(device_key)):
-    """Für einen Knopf am ESP32: Foto entnommen oder Problem behoben, der nächste Druck darf starten."""
-    with db.tx() as con:
-        dev = find_device(con, key)
-        con.execute("UPDATE devices SET holding=0, blocked=NULL WHERE user_id=?", (dev["user_id"],))
     return {"ok": True}

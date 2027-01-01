@@ -143,8 +143,6 @@ svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-wi
 .status.ok strong { color: var(--ok); } .status.wait strong { color: var(--wait); } .status.busy strong { color: var(--blue); } .status.bad strong { color: var(--red); }
 .facts { margin: .75rem 0 0; }
 #live > .hint { margin-top: 1rem; }
-.switch { display: flex; gap: .75rem; align-items: center; margin-bottom: 1rem; cursor: pointer; }
-.switch input { flex: none; width: 1.5rem; height: 1.5rem; accent-color: var(--ink); }
 summary { padding: .5rem 0; font-weight: 600; color: var(--blue); }
 .list details { flex-basis: 100%; }
 .actions { display: flex; flex-wrap: wrap; gap: .5rem; padding-bottom: .5rem; }
