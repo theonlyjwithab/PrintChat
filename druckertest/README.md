@@ -56,16 +56,17 @@ Aus dem Referenzskript bekannt:
 | 10, 11 | gedruckt, gesamt |
 | 14 | Kartuschentyp |
 
-### Am echten Drucker gemessen (1. Januar 2027, ein Druck)
+### Am echten Drucker gemessen (1. Januar 2027, zwei Drucke, ein Fehlversuch)
 
 - Der Status hat 17 statt 16 Byte. Die Bytes 1, 2, 6, 7, 10 und 11 verhalten sich wie im Referenzprojekt beschrieben.
 - Ablauf: Phase 5 (Vorbereitung), `ff`, 0, 1, 2, 3, 7. Die Phasen 0 bis 2 dauern je knapp 13 Sekunden, der ganze Auftrag 69 Sekunden ab Sendebeginn.
 - Byte 3 steht beim Aufheizen auf 14 (`0e`) und geht dann auf 0. Solange Byte 1 auf 1 steht, ist ein Wert ungleich 0 also kein Fehler.
 - Phase 7 und `1/1` bleiben nach dem Druck stehen. Fertig ist ein Auftrag erst, wenn Byte 1 wieder 0 ist.
-- Byte 5 fiel mit dem Druckende von 100 auf 80. Der Drucker lief dabei auf Akku, es ist also wahrscheinlich der Akkustand.
+- Byte 5 fiel mit dem Druckende von 100 auf 80. Nach dem zweiten Druck stand es kurz auf 60 und eine halbe Minute später wieder auf 80. Das passt zu einem Akkustand in 20er-Stufen, der nach Belastung etwas nachgibt.
 - Byte 14 war durchgehend 0.
-- Es gibt zwei weitere lesbare Merkmale. `9877e0ce` enthält Gerätedaten (Seriennummer, Firmwarestand, Name, Bluetooth-Adresse), also nicht veröffentlichen. `9877e0cf` sieht nach Zählern und einer Liste der letzten Druckaufträge aus, das ist noch eine Vermutung.
-- **Kartusche herausgenommen:** Im Ruhezustand ändert sich in allen drei Merkmalen kein einziges Byte (je zwei Messungen mit und ohne Kartusche). Der Drucker meldet eine fehlende Kartusche also höchstens beim Druckversuch.
+- Es gibt zwei weitere lesbare Merkmale. `9877e0ce` enthält Gerätedaten (Seriennummer, Firmwarestand, Name, Bluetooth-Adresse), also nicht veröffentlichen. `9877e0cf` enthält Zähler (16 Bit, niederwertiges Byte zuerst) und eine Liste der letzten zehn Aufträge. Byte 2/3 zählt alle Aufträge, Byte 4/5 die fertigen, Byte 16/17 die gescheiterten. Ein Fehlversuch und ein Druck änderten sie von 21/18/3 auf 23/19/4.
+- **Kartusche herausgenommen:** Im Ruhezustand ändert sich in allen drei Merkmalen kein einziges Byte (je zwei Messungen mit und ohne Kartusche). Erst der Druckversuch scheitert nach 33 Sekunden mit Byte 3 = 1 und `0/1` gedruckt. Der nächste Auftrag mit Kartusche lief ohne Neustart durch. Ob 1 auch bei leerer Kartusche kommt, ist offen.
+- **Steckendes Foto:** Im Ruhezustand ist es in keinem der drei Merkmale zu erkennen. Was ein Druckversuch mit steckendem Foto meldet, ist noch offen.
 
 Den Fehlercode für eine leere Kartusche kennt auch das Referenzprojekt noch nicht.
 
