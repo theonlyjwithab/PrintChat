@@ -1,0 +1,31 @@
+# Test im Heimnetz:   docker compose up -d --build
+# Später im Internet: docker compose --profile internet up -d --build   (DOMAIN in .env setzen)
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      # Nur der Caddy-Container darf die echte Absenderadresse nennen.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    ports:
+      - "${APP_BIND:-0.0.0.0}:8080:8080"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2
+    profiles: [internet]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to app:8080
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+
+volumes:
+  data:
+  caddy:
