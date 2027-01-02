@@ -1,6 +1,6 @@
 """ESP32-Druckerbrücke flashen und testen.
 
-Ohne Argumente erscheint ein Menü. Direkt: flashen | status | drucken [--port COM5]
+Ohne Argumente erscheint ein Menü. Direkt: flashen | status | drucken | netz | einrichten | vergessen [--port COM5]
 """
 import subprocess
 import sys
@@ -19,7 +19,7 @@ TEILE = [('0x1000', 'bootloader.bin'), ('0x8000', 'partitions.bin'), ('0xe000', 
 USB_CHIPS = {0x1A86, 0x10C4, 0x0403}
 # Direkter USB-Anschluss eines Espressif-Chips. Das Board hat keinen, der Drucker evtl. schon.
 ESPRESSIF = 0x303A
-STILLE = {'info': 5, 'status': 60, 'drucken': 240}  # so viele Sekunden ohne Ausgabe = Abbruch
+STILLE = {'info': 5, 'status': 60, 'drucken': 240, 'netz': 30, 'einrichten': 10, 'vergessen': 10}  # so viele Sekunden ohne Ausgabe = Abbruch
 
 _port = None
 
@@ -106,6 +106,22 @@ def ausfuehren(befehl):
     return ok
 
 
+def einrichten():
+    """Öffnet das Portal. Das Passwort erscheint nur hier, nicht im Protokoll."""
+    with oeffne(waehle_port()) as s:
+        if not any(frage(s, 'info') for _ in range(2)):
+            raise SystemExit('Das Board antwortet nicht. Ist die Firmware schon drauf (Menüpunkt 1)?')
+        print('\nVerbinde dein Handy mit diesem WLAN, dann erscheint die Einrichtungsseite von selbst:\n')
+        if not frage(s, 'einrichten', print):
+            raise SystemExit('Das Board kennt diesen Befehl nicht. Bitte zuerst die neue Firmware aufspielen (Menüpunkt 1).')
+    print('\nFalls keine Seite erscheint: im Browser des Handys http://4.3.2.1 öffnen.')
+
+
+def vergessen():
+    if input('WLAN, Serveradresse und Geräteschlüssel auf dem Board wirklich löschen? (j/n): ').strip().lower() in ('j', 'ja'):
+        ausfuehren('vergessen')
+
+
 def menue():
     while True:
         print('''
@@ -113,6 +129,9 @@ def menue():
  1  Firmware auf das Board spielen
  2  Verbindung zum Drucker prüfen (druckt nicht)
  3  Testbild drucken (verbraucht ein Blatt)
+ 4  WLAN und Server einrichten (öffnet die Seite fürs Handy)
+ 5  WLAN und Server prüfen
+ 6  Einstellungen auf dem Board löschen
  0  Ende''')
         try:
             wahl = input('Nummer: ').strip()
@@ -122,6 +141,12 @@ def menue():
                 flashen()
             elif wahl in ('2', '3'):
                 ausfuehren('status' if wahl == '2' else 'drucken')
+            elif wahl == '4':
+                einrichten()
+            elif wahl == '5':
+                ausfuehren('netz')
+            elif wahl == '6':
+                vergessen()
         except SystemExit as e:
             print(e)
         except KeyboardInterrupt:
@@ -141,7 +166,11 @@ def main():
         menue()
     elif a == ['flashen']:
         flashen()
-    elif a in (['status'], ['drucken']):
+    elif a == ['einrichten']:
+        einrichten()
+    elif a == ['vergessen']:
+        vergessen()
+    elif a in (['status'], ['drucken'], ['netz']):
         sys.exit(0 if ausfuehren(a[0]) else 1)
     else:
         raise SystemExit(__doc__)

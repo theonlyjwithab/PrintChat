@@ -1,6 +1,6 @@
 # ESP32-Druckerbrücke
 
-Schritt 2 von PrintChat: Der ESP32 druckt ein fest eingebautes Testbild per Bluetooth auf dem KODAK Mini 2 Retro (P210R). WLAN und Server kommen in den nächsten Schritten dazu.
+Der ESP32 steht neben dem KODAK Mini 2 Retro (P210R) und verbindet ihn mit dem PrintChat-Server. Bisher kann er ein eingebautes Testbild per Bluetooth drucken und wird per Handy mit WLAN, Serveradresse und Geräteschlüssel eingerichtet. Das Abholen der Fotos kommt als Nächstes.
 
 Board: AZDelivery ESP32 D1 Mini (ESP32-WROOM-32, 4 MB Flash).
 
@@ -13,7 +13,21 @@ Board: AZDelivery ESP32 D1 Mini (ESP32-WROOM-32, 4 MB Flash).
 5. Menüpunkt **2** verbindet das Board mit dem Drucker und liest den Status. Es wird nichts gedruckt.
 6. Menüpunkt **3** druckt das Testbild. Das dauert gut eine Minute, am Ende sollte „Ergebnis: gedruckt“ stehen. Das Bild ist ohne Farbkorrektur und darf leicht rosa sein.
 
-Jeder Lauf wird im Ordner `protokolle` mitgeschrieben.
+Menüpunkt 2, 3 und 5 werden im Ordner `protokolle` mitgeschrieben, ohne Passwörter und Schlüssel.
+
+## WLAN und Server einrichten
+
+1. Menüpunkt **4** zeigt Name und Passwort des Einrichtungs-WLANs (`PrintChat-XXXX`). Beides bleibt pro Board gleich und passt auf einen Aufkleber.
+2. Handy mit diesem WLAN verbinden. Die Einrichtungsseite erscheint meist von selbst, sonst im Browser `http://4.3.2.1` öffnen.
+3. WLAN auswählen und Passwort eingeben. Serveradresse und Geräteschlüssel dürfen zum Testen zusammen leer bleiben.
+4. **Speichern und prüfen**. Das Board testet die Angaben und speichert das WLAN nur, wenn die Verbindung klappt. Das Handy kann dabei kurz die Verbindung zum Board verlieren.
+5. Menüpunkt **5** zeigt danach, ob WLAN und Server erreichbar sind.
+
+Die blaue Lampe auf dem Board: **blinkt langsam** = Einrichtungs-WLAN ist offen, **blinkt schnell** = verbindet sich, **aus** = mit dem WLAN verbunden.
+
+Das Einrichtungs-WLAN öffnet sich von selbst, wenn noch nichts eingerichtet ist oder das WLAN 3 Minuten fehlt. Das Board versucht es währenddessen weiter und schließt es wieder, sobald das WLAN zurück ist. **Von Hand ohne Laptop:** dreimal kurz nacheinander Reset drücken, mit etwa 2 Sekunden Abstand.
+
+Zum Server im Internet geht es nur über `https://`. Unverschlüsselt ist nur im Heimnetz erlaubt. Ändert sich die Serveradresse, muss der Geräteschlüssel neu eingegeben werden, damit er nicht an einen fremden Server geht.
 
 ## Wenn etwas klemmt
 
@@ -30,11 +44,15 @@ Jeder Lauf wird im Ordner `protokolle` mitgeschrieben.
 | --- | --- |
 | `printchat/protokoll.h` | Pakete und Statusbytes, ohne Bluetooth |
 | `printchat/drucker.*` | Suchen, verbinden, senden, Druck verfolgen |
-| `printchat/printchat.ino` | Befehle über USB: `info`, `status`, `drucken` |
+| `printchat/einrichtung.*`, `portalseite.h` | WLAN-Verbindung, Einrichtungsportal und seine Seite |
+| `printchat/eingaben.h` | Prüft Serveradresse, Schlüssel und Passwort |
+| `printchat/server.*` | Anmeldeprobe beim Server |
+| `printchat/version.h` | Version, der Build steht in `printchat.ino` und steigt mit jeder Auslieferung |
+| `printchat/printchat.ino` | Befehle über USB, `info` bis `vergessen` |
 | `printchat/partitions.csv` | Zwei App-Plätze für Updates übers WLAN und 256 KB Bildpuffer |
 | `fertig/` | Gebaute Firmware, die `STARTEN.bat` aufspielt |
 | `docs/FERNUPDATE.md` | Plan für Updates aus der Ferne |
-| `tests/testen.sh` | Druckerlogik am PC prüfen, braucht nur g++ |
+| `tests/testen.sh` | Drucker- und Eingabelogik am PC prüfen, braucht nur g++ |
 
 `drucker::drucke()` holt das Bild stückweise über eine Funktion. Das Testbild kommt aus dem Programmspeicher, später kommt es aus dem Bildpuffer. Ergebnis `UNKLAR` darf nie automatisch wiederholt werden, sonst wird doppelt gedruckt.
 
